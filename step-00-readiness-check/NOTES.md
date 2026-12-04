@@ -10,7 +10,7 @@
 
 | Check | Passed? | What I read |
 | --- | --- | --- |
-| 1. Git and GitHub | Pending my commit and tag | - |
+| 1. Git and GitHub | Yes | - |
 | 2. The terminal | Yes | - |
 | 3. Reading TypeScript | Yes, after review and retry | Book 14.8 |
 | 4. HTTP, JSON and APIs | Yes | - |
