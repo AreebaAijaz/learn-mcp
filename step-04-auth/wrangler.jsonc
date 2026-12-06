@@ -8,5 +8,16 @@
   "observability": { "enabled": true },
   // The notes store. Every copy of the Worker reads this one namespace.
   // Created with: npx wrangler kv namespace create learn-mcp-step-04-notes
-  "kv_namespaces": [{ "binding": "NOTES", "id": "d5cafe0a4ade41dc984ca75e41e87ec9" }]
+  "kv_namespaces": [{ "binding": "NOTES", "id": "d5cafe0a4ade41dc984ca75e41e87ec9" }],
+  // Better Auth's database: users, sessions, companies, members, OAuth clients
+  // and signing keys. Auth data only; business data goes to Neon from step 5.
+  // Created with: npx wrangler d1 create learn-mcp-step-04-auth
+  // The tables come in prompt 4, once the plugins are chosen.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "db45a430-bfef-428a-9ec8-09ab02281207"
+    }
+  ]
 }
