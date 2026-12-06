@@ -6,9 +6,32 @@ import { AUTH_BASE_PATH, PAGES } from "./auth";
  * browser there with a signed query (?client_id=…&sig=…); the page sends that
  * query back as `oauth_query`, so Better Auth can carry on where it left off.
  *
- * The pages are static. Anything from the server (company names, errors) is
- * put in with textContent, never innerHTML, so it can't inject markup.
+ * The pages are static. Anything from the server (company names, emails,
+ * errors) is put in with textContent, never innerHTML, so it can't inject markup.
  */
+
+/**
+ * "Not you? Use another account": the URL that restarts the sign-in from the
+ * top, for the same AI app.
+ *
+ * The page's query holds the app's original authorize request (client_id,
+ * redirect_uri, state, PKCE challenge, resource) plus Better Auth's signature
+ * fields (sig, exp, ba_*). We drop the signature fields and send the original
+ * request back to /oauth2/authorize. With nobody signed in any more, Better
+ * Auth shows the sign-in page, and the app still gets its code at the end,
+ * because its state and PKCE challenge are unchanged.
+ *
+ * This function runs in the BROWSER: its source is copied into the pages'
+ * script below, so it must use nothing but standard web APIs. It's exported
+ * so the tests can check the exact code the pages run.
+ */
+export function restartAuthorizeUrl(search: string, authBasePath: string): string {
+  const params = new URLSearchParams(search);
+  for (const name of [...params.keys()]) {
+    if (name === "sig" || name === "exp" || name.startsWith("ba_")) params.delete(name);
+  }
+  return authBasePath + "/oauth2/authorize?" + params.toString();
+}
 
 const STYLE = `
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
@@ -45,7 +68,44 @@ const SCRIPT = `
     if (next) { location.href = next; return true; }
     return false;
   }
+
+  // Who is signed in, on the pages that have an #account line, so nobody
+  // connects an AI app to the wrong account without noticing.
+  const restartAuthorizeUrl = ${restartAuthorizeUrl.toString()};
+  async function showAccount() {
+    const box = document.getElementById("account");
+    if (!box) return;
+    const response = await fetch(AUTH + "/get-session", { credentials: "same-origin" });
+    const session = await response.json().catch(() => null);
+    if (!session || !session.user) return;
+    document.getElementById("who").textContent = session.user.email;
+    box.hidden = false;
+  }
+  async function useAnotherAccount(event) {
+    event.preventDefault();
+    showError("");
+    try {
+      // Sign out of THIS server only (not Claude or ChatGPT), then start over.
+      const response = await fetch(AUTH + "/sign-out", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      });
+      if (!response.ok) throw new Error("Could not sign out (" + response.status + "). Try again.");
+      location.href = restartAuthorizeUrl(location.search, AUTH);
+    } catch (error) { showError(error.message); }
+  }
+  addEventListener("DOMContentLoaded", () => {
+    const link = document.getElementById("switch");
+    if (link) link.addEventListener("click", useAnotherAccount);
+    showAccount();
+  });
 `;
+
+/** The "Signed in as … Not you?" line, shown once the page knows who it is. */
+const ACCOUNT_LINE = `<p id="account" class="muted" hidden>Signed in as <strong id="who"></strong>.
+<a href="#" id="switch">Not you? Use another account</a></p>`;
 
 function page(title: string, body: string, script: string): Response {
   const html = `<!doctype html>
@@ -105,7 +165,8 @@ function signInPage(): Response {
 function chooseCompanyPage(): Response {
   return page(
     "Choose a company",
-    `<h1>Which company are you connecting for?</h1>
+    `${ACCOUNT_LINE}
+<h1>Which company are you connecting for?</h1>
 <p class="muted">The AI app will only see this company's data. To use another company later, connect again.</p>
 <div id="companies">Loading…</div>`,
     `
@@ -135,7 +196,8 @@ function chooseCompanyPage(): Response {
 function consentPage(): Response {
   return page(
     "Allow access",
-    `<h1>Allow this app to use your notes?</h1>
+    `${ACCOUNT_LINE}
+<h1>Allow this app to use your notes?</h1>
 <p>App: <code id="client"></code></p>
 <p class="muted">Access requested: <span id="scopes"></span></p>
 <p class="muted">It will act as you, inside the company you chose, and you can disconnect it at any time.</p>

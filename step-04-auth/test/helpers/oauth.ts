@@ -25,7 +25,7 @@ export interface Connection {
  * Each one gets its own made-up IP (cf-connecting-ip, which the rate limiter
  * reads), so signing up several test users doesn't trip the sign-up limit.
  */
-class Browser {
+export class Browser {
   private cookies = new Map<string, string>();
   private ip = `203.0.113.${Math.floor(Math.random() * 254) + 1}`; // TEST-NET-3, never routed
 
@@ -57,7 +57,7 @@ class Browser {
   }
 }
 
-const queryOf = (url: string) => new URL(url, ORIGIN).search.slice(1);
+export const queryOf = (url: string) => new URL(url, ORIGIN).search.slice(1);
 
 async function sha256base64url(text: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
@@ -67,7 +67,7 @@ async function sha256base64url(text: string): Promise<string> {
 let clientId: Promise<string> | undefined;
 
 /** One registered client per test file (registration is rate-limited). */
-function getClientId(browser: Browser): Promise<string> {
+export function getClientId(browser: Browser): Promise<string> {
   clientId ??= browser
     .post("/oauth2/register", {
       client_name: "vitest",
@@ -82,7 +82,7 @@ function getClientId(browser: Browser): Promise<string> {
 }
 
 /** Builds an authorize URL with a fresh PKCE verifier. */
-async function startAuthorize(client: string, resource: string | null) {
+export async function startAuthorize(client: string, resource: string | null) {
   const verifier = crypto.randomUUID() + crypto.randomUUID();
   const authorize = new URL(`${AUTH}/oauth2/authorize`);
   for (const [key, value] of Object.entries({
@@ -101,12 +101,12 @@ async function startAuthorize(client: string, resource: string | null) {
 }
 
 /** Where a JSON-or-redirect answer from Better Auth points next. */
-async function nextUrl(response: Response): Promise<string> {
+export async function nextUrl(response: Response): Promise<string> {
   return response.headers.get("location") ?? (await response.json<{ url: string }>()).url;
 }
 
 /** Consents if asked (consent can be remembered), then swaps the code for a token. */
-async function finish(browser: Browser, client: string, at: string, verifier: string, resource: string | null): Promise<string> {
+export async function finish(browser: Browser, client: string, at: string, verifier: string, resource: string | null): Promise<string> {
   let url = at;
   if (new URL(url, ORIGIN).pathname === "/consent") {
     url = (await browser.post("/oauth2/consent", { accept: true, oauth_query: queryOf(url) })).url;
@@ -121,7 +121,7 @@ async function finish(browser: Browser, client: string, at: string, verifier: st
   return (await tokenResponse.json<{ access_token: string }>()).access_token;
 }
 
-function readClaims(token: string): { sub: string; org_id: string } {
+export function readClaims(token: string): { sub: string; org_id: string } {
   return JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")));
 }
 
