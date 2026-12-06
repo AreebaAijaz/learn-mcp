@@ -6,6 +6,10 @@
   // 2026-08-04, so no nodejs_compat flag is needed.
   "compatibility_date": "2026-12-06",
   "observability": { "enabled": true },
+  // Not secret: the public origin Better Auth builds its issuer and token
+  // audience from. .dev.vars overrides it with http://localhost:8787 locally.
+  // BETTER_AUTH_SECRET is a secret: `npx wrangler secret put BETTER_AUTH_SECRET`.
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-04.muhammadaijaz3333.workers.dev" },
   // The notes store. Every copy of the Worker reads this one namespace.
   // Created with: npx wrangler kv namespace create learn-mcp-step-04-notes
   "kv_namespaces": [{ "binding": "NOTES", "id": "d5cafe0a4ade41dc984ca75e41e87ec9" }],

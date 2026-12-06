@@ -1,0 +1,8 @@
+# Copy this file to .dev.vars for local development. .dev.vars is git-ignored.
+# Generate a secret with:  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# In production, set the secret with:  npx wrangler secret put BETTER_AUTH_SECRET
+
+# Local origin of `npm run dev`. Overrides the deployed URL in wrangler.jsonc.
+BETTER_AUTH_URL=http://localhost:8787
+# Signs cookies and OAuth queries, and encrypts the JWT signing keys. 32+ random bytes.
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
