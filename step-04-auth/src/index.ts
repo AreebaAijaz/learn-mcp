@@ -1,11 +1,55 @@
+import { requireMcpAuth } from "@better-auth/mcp";
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import { AUTH_BASE_PATH } from "./auth";
-import { getAuth } from "./auth-instance";
+import { getAuth, MCP_RESOURCE } from "./auth-instance";
 import { createNotesHandler } from "./handler";
+import { resolveIdentity, toAuthInfo } from "./identity";
 import { renderPage } from "./pages";
 
 // Built once, when the Worker starts (see handler.ts for why that is safe).
 const handler = createNotesHandler();
+
+/** Where clients find out how to sign in (RFC 9728). Named in every 401. */
+const RESOURCE_METADATA_URL = `${new URL(MCP_RESOURCE).origin}/.well-known/oauth-protected-resource/mcp`;
+
+/** A JSON-RPC error response, the shape MCP clients expect from /mcp. */
+function mcpError(status: 401 | 403, message: string, headers: Record<string, string> = {}): Response {
+  return Response.json({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }, { status, headers });
+}
+
+/**
+ * /mcp behind the token check. requireMcpAuth (from @better-auth/mcp), on
+ * EVERY method (POST, GET streams, DELETE):
+ *   - no token, or a bad one: answers 401 with
+ *       WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp"
+ *     which is what makes Claude and ChatGPT start the sign-in flow;
+ *   - otherwise checks the signature (our own keys, read in-process), the
+ *     issuer, the expiry, and the audience: the token must have been issued
+ *     for MCP_RESOURCE, so a token meant for another server is refused.
+ * Only then does our callback run, with the verified claims.
+ */
+let protectedMcp: ((request: Request) => Promise<Response>) | undefined;
+function getProtectedMcp(env: Env): (request: Request) => Promise<Response> {
+  protectedMcp ??= requireMcpAuth(
+    getAuth(),
+    async (request, claims) => {
+      // Who is calling: user and company from the token, role from D1, now.
+      const result = await resolveIdentity(env.AUTH_DB, claims);
+      if (!result.ok) {
+        return result.status === 401
+          ? mcpError(401, result.message, {
+              "WWW-Authenticate": `Bearer error="invalid_token", error_description="${result.message}", resource_metadata="${RESOURCE_METADATA_URL}"`,
+            })
+          : mcpError(403, result.message);
+      }
+      // "Bearer <token>" (or "DPoP <token>"): keep just the token.
+      const token = request.headers.get("authorization")?.split(" ")[1] ?? "";
+      return handler.fetch(request, { authInfo: toAuthInfo(token, claims, result.identity, MCP_RESOURCE) });
+    },
+    { resource: MCP_RESOURCE },
+  );
+  return protectedMcp;
+}
 
 /**
  * A small hand-written router (choice 6). Paths, in the order they're checked:
@@ -17,7 +61,7 @@ const handler = createNotesHandler();
  *                    clients that only look at the root
  *   /api/auth/*      Better Auth: sign-in, OAuth authorize/token/register, jwks, companies
  *   /sign-in, /choose-company, /consent   the pages of the sign-in flow
- *   /mcp             the MCP server (token required from the next prompt on)
+ *   /mcp             the MCP server: a valid token on every request
  */
 async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -34,7 +78,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (page) return page;
   }
 
-  if (pathname === "/mcp") return handler(request, env, ctx);
+  if (pathname === "/mcp") {
+    // A browser's CORS preflight carries no token by design and returns no
+    // data, so it goes straight to the handler (which answers with CORS headers).
+    if (request.method === "OPTIONS") return handler(request, env, ctx);
+    return getProtectedMcp(env)(request);
+  }
 
   return new Response("Not found", { status: 404 });
 }

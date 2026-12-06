@@ -1,5 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { sharedConnection } from "./helpers/oauth";
 
 // A 2026-07-28 request carries its protocol version and client details in
 // _meta, because there is no initialize handshake and no session.
@@ -16,6 +17,8 @@ async function callTool(name: string, args: Record<string, unknown>): Promise<an
       // A direct call to the Worker has no Host header unless we set one, and
       // the handler rejects requests without it (DNS-rebinding protection).
       host: "localhost",
+      // From step 4, every /mcp request needs an access token.
+      authorization: `Bearer ${(await sharedConnection()).token}`,
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": PROTOCOL_VERSION,
@@ -116,6 +119,7 @@ describe("notes tools", () => {
       method: "POST",
       headers: {
         host: "localhost",
+        authorization: `Bearer ${(await sharedConnection()).token}`,
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
         "mcp-protocol-version": PROTOCOL_VERSION,
@@ -138,7 +142,8 @@ describe("notes tools", () => {
     const tools: Record<string, any> = Object.fromEntries(
       message.result.tools.map((t: { name: string }) => [t.name, t]),
     );
-    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes"]);
+    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes", "whoami"]);
+    expect(tools.whoami.annotations.readOnlyHint).toBe(true);
     expect(tools.list_notes.annotations.readOnlyHint).toBe(true);
     expect(tools.get_note.annotations.readOnlyHint).toBe(true);
     expect(tools.create_note.annotations.destructiveHint).toBe(false);

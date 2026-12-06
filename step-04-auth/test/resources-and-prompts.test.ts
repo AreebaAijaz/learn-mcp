@@ -1,7 +1,8 @@
-import { createExecutionContext } from "cloudflare:test";
-import { env, exports } from "cloudflare:workers";
+import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { createNotesHandler } from "../src/handler";
+import { toAuthInfo } from "../src/identity";
+import { sharedConnection } from "./helpers/oauth";
 
 // These tests call the server over MCP, the way a client does: list, read,
 // get, and hold a subscriptions/listen stream open. No resource or prompt
@@ -22,7 +23,7 @@ const META = {
 let nextId = 1000;
 
 /** Sends one JSON-RPC request to /mcp and returns the raw Response. */
-function send(
+async function send(
   method: string,
   params: Record<string, unknown> = {},
   name?: string,
@@ -32,6 +33,8 @@ function send(
     method: "POST",
     headers: {
       host: "localhost",
+      // From step 4, every /mcp request needs an access token.
+      authorization: `Bearer ${(await sharedConnection()).token}`,
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": PROTOCOL_VERSION,
@@ -165,9 +168,12 @@ describe("list-changed notifications", () => {
     // the notification is dropped. (Under wrangler dev it arrives, see
     // NOTES.md.) So we build the same handler index.ts builds and send both
     // requests through it in one context. The notify wiring is the real one.
+    // Called directly, the handler skips index.ts's token check, so we hand it
+    // the identity that check would have resolved for our signed-in user.
     const handler = createNotesHandler();
-    const ctx = createExecutionContext();
-    const local: Target = (request) => handler(request, env, ctx);
+    const { token, userId, orgId } = await sharedConnection();
+    const authInfo = toAuthInfo(token, {}, { userId, orgId, role: "admin" }, "http://localhost:8787/mcp");
+    const local: Target = (request) => handler.fetch(request, { authInfo });
 
     const stream = await listen({ resourcesListChanged: true }, local);
     try {

@@ -15,6 +15,7 @@ import {
   untrusted,
   type Note,
 } from "./notes";
+import { ROLES, type Identity } from "./identity";
 import { registerPrompts } from "./prompts";
 import { registerNoteResources } from "./resources";
 
@@ -96,19 +97,53 @@ function toolError(text: string) {
 const STORAGE_ERROR =
   "The notes store could not be reached just now. Nothing was changed. Try the same call again in a few seconds.";
 
-/** What the factory needs from outside: how to tell clients the notes changed. */
+/** What the factory needs from outside. */
 export interface ServerOptions {
+  /**
+   * Who is calling, resolved by index.ts from the verified token (user and
+   * company) and the membership table (role). Tool handlers read it from here,
+   * never from their arguments: the model can't change whose data it touches.
+   */
+  identity: Identity;
   /** Called after a note is created or deleted. Sends notifications/resources/list_changed. */
   onNotesChanged: () => void;
 }
+
+const WhoamiOutput = z.object({
+  userId: z.string().describe("The signed-in user's ID."),
+  orgId: z.string().describe("The ID of the company this connection acts for, chosen when the user connected."),
+  role: z.enum(ROLES).describe("The user's current role in that company: member or admin."),
+});
 
 /**
  * The factory. createMcpHandler calls this on EVERY request, so each request
  * gets its own McpServer and nothing is shared between requests or users.
  * The notes live in KV (env.NOTES), never in this function or the module.
+ * `identity` belongs to this one request, so it is safe to close over.
  */
-export function createServer({ onNotesChanged }: ServerOptions): McpServer {
+export function createServer({ identity, onNotesChanged }: ServerOptions): McpServer {
   const server = new McpServer({ name: "learn-mcp-step-04", version: "0.4.0" });
+
+  server.registerTool(
+    "whoami",
+    {
+      title: "Who am I",
+      description:
+        "Show who this connection is signed in as: the user ID, the company it acts for, and the user's current role there (member or admin). Use this when the user asks who they are signed in as, which company they are using, or what they are allowed to do.",
+      inputSchema: z.object({}),
+      outputSchema: WhoamiOutput,
+      annotations: { ...READ_ONLY, idempotentHint: true },
+    },
+    async () => ({
+      content: [
+        {
+          type: "text",
+          text: `Signed in as user ${identity.userId}, acting for company ${identity.orgId}, with the role "${identity.role}". To use another company, disconnect and connect again.`,
+        },
+      ],
+      structuredContent: { ...identity },
+    }),
+  );
 
   server.registerTool(
     "list_notes",
