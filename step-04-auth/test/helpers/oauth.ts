@@ -1,4 +1,4 @@
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 
 /**
  * Connects to the Worker the way an MCP client does, and returns an access
@@ -81,15 +81,8 @@ function getClientId(browser: Browser): Promise<string> {
   return clientId;
 }
 
-/**
- * Signs a NEW user up through the OAuth flow and returns their token.
- * `resource: null` leaves out the resource indicator, the way a careless
- * client might; the token it gets is then not one /mcp accepts.
- */
-export async function connectNewUser(name = "Test User", { resource = RESOURCE as string | null } = {}): Promise<Connection> {
-  const browser = new Browser();
-  const client = await getClientId(browser);
-
+/** Builds an authorize URL with a fresh PKCE verifier. */
+async function startAuthorize(client: string, resource: string | null) {
   const verifier = crypto.randomUUID() + crypto.randomUUID();
   const authorize = new URL(`${AUTH}/oauth2/authorize`);
   for (const [key, value] of Object.entries({
@@ -104,8 +97,56 @@ export async function connectNewUser(name = "Test User", { resource = RESOURCE a
   })) {
     authorize.searchParams.set(key, value);
   }
-  const start = await browser.fetch(authorize.href);
-  const toSignIn: string = start.headers.get("location") ?? (await start.json<{ url: string }>()).url;
+  return { url: authorize.href, verifier };
+}
+
+/** Where a JSON-or-redirect answer from Better Auth points next. */
+async function nextUrl(response: Response): Promise<string> {
+  return response.headers.get("location") ?? (await response.json<{ url: string }>()).url;
+}
+
+/** Consents if asked (consent can be remembered), then swaps the code for a token. */
+async function finish(browser: Browser, client: string, at: string, verifier: string, resource: string | null): Promise<string> {
+  let url = at;
+  if (new URL(url, ORIGIN).pathname === "/consent") {
+    url = (await browser.post("/oauth2/consent", { accept: true, oauth_query: queryOf(url) })).url;
+  }
+  const code = new URL(url).searchParams.get("code");
+  if (!code) throw new Error(`No code in ${url}`);
+  const tokenResponse = await browser.fetch(`${AUTH}/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: client, code_verifier: verifier, ...(resource ? { resource } : {}) }),
+  });
+  return (await tokenResponse.json<{ access_token: string }>()).access_token;
+}
+
+function readClaims(token: string): { sub: string; org_id: string } {
+  return JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")));
+}
+
+export interface ConnectOptions {
+  /**
+   * `null` leaves out the resource indicator, the way a careless client
+   * might; the token it gets is then not one /mcp accepts.
+   */
+  resource?: string | null;
+  /**
+   * Join this existing company (with `role`) and connect FOR it, through the
+   * company picker, the way a real user with two companies would.
+   */
+  joinOrgId?: string;
+  role?: "member" | "admin";
+}
+
+/** Signs a NEW user up through the OAuth flow and returns their token. */
+export async function connectNewUser(name = "Test User", options: ConnectOptions = {}): Promise<Connection> {
+  const { resource = RESOURCE, joinOrgId, role = "member" } = options;
+  const browser = new Browser();
+  const client = await getClientId(browser);
+
+  const first = await startAuthorize(client, resource);
+  const toSignIn = await nextUrl(await browser.fetch(first.url));
 
   const email = `user-${crypto.randomUUID()}@example.com`;
   const signedUp = await browser.post("/sign-up/email", {
@@ -114,19 +155,31 @@ export async function connectNewUser(name = "Test User", { resource = RESOURCE a
     password: crypto.randomUUID(),
     oauth_query: queryOf(toSignIn),
   });
-  const consented = await browser.post("/oauth2/consent", { accept: true, oauth_query: queryOf(signedUp.url) });
-  const code = new URL(consented.url).searchParams.get("code");
-  if (!code) throw new Error(`No code in ${consented.url}`);
 
-  const tokenResponse = await browser.fetch(`${AUTH}/oauth2/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: client, code_verifier: verifier, ...(resource ? { resource } : {}) }),
-  });
-  const { access_token } = await tokenResponse.json<{ access_token: string }>();
-  if (!resource) return { token: access_token, userId: "", orgId: "", email }; // not a JWT: nothing to read
-  const claims = JSON.parse(atob(access_token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")));
-  return { token: access_token, userId: claims.sub, orgId: claims.org_id, email };
+  let token: string;
+  if (!joinOrgId) {
+    token = await finish(browser, client, signedUp.url, first.verifier, resource);
+  } else {
+    // An admin would invite them; the test adds the membership directly.
+    // During an OAuth flow, sign-up answers with a redirect, not the user, so
+    // ask the session who we are.
+    const session = await (await browser.fetch(`${AUTH}/get-session`)).json<{ user: { id: string } }>();
+    const userId = session.user.id;
+    await env.AUTH_DB.prepare(`INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt") VALUES (?, ?, ?, ?, ?)`)
+      .bind(crypto.randomUUID(), joinOrgId, userId, role, new Date().toISOString())
+      .run();
+    // Connect again: with two companies the picker appears, and we choose joinOrgId.
+    const second = await startAuthorize(client, resource);
+    const toPicker = await nextUrl(await browser.fetch(second.url));
+    if (new URL(toPicker, ORIGIN).pathname !== "/choose-company") throw new Error(`Expected the company picker, got ${toPicker}`);
+    await browser.post("/organization/set-active", { organizationId: joinOrgId });
+    const afterPick = (await browser.post("/oauth2/continue", { postLogin: true, oauth_query: queryOf(toPicker) })).url;
+    token = await finish(browser, client, afterPick, second.verifier, resource);
+  }
+
+  if (!resource) return { token, userId: "", orgId: "", email }; // not a JWT: nothing to read
+  const claims = readClaims(token);
+  return { token, userId: claims.sub, orgId: claims.org_id, email };
 }
 
 let shared: Promise<Connection> | undefined;

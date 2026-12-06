@@ -104,7 +104,7 @@ describe("notes tools", () => {
 
   it("returns a recoverable error for a note that doesn't exist", async () => {
     const missing = "00000000-0000-4000-8000-000000000000";
-    expect(errorText(await callTool("get_note", { id: missing }))).toContain(`No note has the ID ${missing}`);
+    expect(errorText(await callTool("get_note", { id: missing }))).toContain(`You have no note with the ID ${missing}`);
     expect(errorText(await callTool("delete_note", { id: missing }))).toContain("nothing was deleted");
   });
 
@@ -142,8 +142,9 @@ describe("notes tools", () => {
     const tools: Record<string, any> = Object.fromEntries(
       message.result.tools.map((t: { name: string }) => [t.name, t]),
     );
-    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_notes", "whoami"]);
+    expect(Object.keys(tools).sort()).toEqual(["create_note", "delete_note", "get_note", "list_company_members", "list_notes", "whoami"]);
     expect(tools.whoami.annotations.readOnlyHint).toBe(true);
+    expect(tools.list_company_members.annotations.readOnlyHint).toBe(true);
     expect(tools.list_notes.annotations.readOnlyHint).toBe(true);
     expect(tools.get_note.annotations.readOnlyHint).toBe(true);
     expect(tools.create_note.annotations.destructiveHint).toBe(false);

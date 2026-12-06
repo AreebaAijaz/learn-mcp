@@ -1,6 +1,5 @@
 import { McpServer, ResourceNotFoundError, ResourceTemplate } from "@modelcontextprotocol/server";
-import { env } from "cloudflare:workers";
-import { NoteId, listNoteSummaries, loadNote, untrusted, type Note } from "./notes";
+import { NoteId, untrusted, type Note, type NoteStore } from "./notes";
 
 // Resources are the second MCP primitive. A tool is chosen by the MODEL; a
 // resource is chosen by the APP or the USER, who attaches it to the
@@ -31,16 +30,22 @@ function noteText(note: Note): string {
   );
 }
 
-export function registerNoteResources(server: McpServer): void {
+/**
+ * `notes` is the SAME owner-scoped store the tools use (built in server.ts
+ * from the verified identity), so resources/list and resources/read see only
+ * the caller's own notes, under org:<orgId>:user:<userId>:, exactly like
+ * list_notes and get_note. A note://<id> of another user reads as not found.
+ */
+export function registerNoteResources(server: McpServer, notes: NoteStore): void {
   server.registerResource(
     "note",
     new ResourceTemplate(NOTE_URI_TEMPLATE, {
       // resources/list: one entry per note, newest first. Clients show these
       // in their attach menu, so the title names the account and the note.
       list: async () => {
-        const { notes } = await listNoteSummaries(env.NOTES, RESOURCE_LIST_LIMIT, undefined);
+        const page = await notes.list(RESOURCE_LIST_LIMIT, undefined);
         return {
-          resources: notes.map((n) => ({
+          resources: page.notes.map((n) => ({
             uri: noteUri(n.id),
             name: `note-${n.id}`,
             title: `${n.account}: ${n.title}`,
@@ -67,7 +72,7 @@ export function registerNoteResources(server: McpServer): void {
       if (!parsed.success) {
         throw new ResourceNotFoundError(uri.href, `${uri.href} is not a note address. Note URIs look like note://<uuid>.`);
       }
-      const note = await loadNote(env.NOTES, parsed.data);
+      const note = await notes.load(parsed.data);
       if (note === null) {
         throw new ResourceNotFoundError(
           uri.href,

@@ -37,66 +37,101 @@ export function untrusted(text: string): string {
 // Every copy of the Worker reads the same KV namespace, so a note created by
 // one copy is found by the next (after KV's up-to-a-minute propagation).
 //
-// Each note is stored under two keys (step 4 adds the user to both):
-//   note:<id>                  the full note, so get_note and delete_note find it by ID
-//   index:<newestFirst>:<id>   an empty value whose metadata is the summary
-// KV lists keys in sorted (lexicographic) order, so the index key starts with
-// a number that gets SMALLER as time goes on. Listing "index:" then returns the
-// newest notes first, across every page, not just within one page.
+// From step 4 every key starts with the owner: the company, then the user.
+// Each note is stored under two keys:
+//   org:<orgId>:user:<userId>:note:<id>                   the full note, found by ID
+//   org:<orgId>:user:<userId>:index:<newestFirst>:<id>    empty value; the summary is its metadata
+// KV lists keys in sorted (lexicographic) order, so the index key has a number
+// that gets SMALLER as time goes on: listing the index prefix returns the
+// newest notes first, across every page.
+//
+// Both keys are built ONLY from the owner (the verified identity) and, for one
+// note, its ID. A note ID from the model can pick a note inside the caller's
+// own prefix, never outside it, so another user's note is simply "not found".
+// Listing asks KV for the caller's index prefix and nothing wider, so another
+// user's summaries are never even read.
 
-const NOTE_PREFIX = "note:";
-const INDEX_PREFIX = "index:";
+/** Whose notes: always the verified identity, never tool input. */
+export interface NoteOwner {
+  orgId: string;
+  userId: string;
+}
 
 // Larger than any Date.now() in milliseconds for the next ~280,000 years.
 const MAX_TIME = 9_999_999_999_999;
 
-function noteKey(id: string): string {
-  return `${NOTE_PREFIX}${id}`;
+/** org:<orgId>:user:<userId>: the start of every key this owner may touch. */
+export function ownerPrefix({ orgId, userId }: NoteOwner): string {
+  // The IDs come from our own auth server, but a ':' (or an empty ID) would
+  // blur the boundary between two owners' prefixes, so refuse it outright.
+  for (const [name, value] of [["orgId", orgId], ["userId", userId]] as const) {
+    if (!value || value.includes(":")) throw new Error(`Invalid ${name} for a storage key.`);
+  }
+  return `org:${orgId}:user:${userId}:`;
 }
 
-function indexKey(note: Pick<Note, "id" | "createdAt">): string {
-  // Zero-padded to 13 digits, so string order matches number order.
-  const newestFirst = String(MAX_TIME - Date.parse(note.createdAt)).padStart(13, "0");
-  return `${INDEX_PREFIX}${newestFirst}:${note.id}`;
+/** The note functions, already scoped to one owner. */
+export interface NoteStore {
+  save(note: Note): Promise<void>;
+  load(id: string): Promise<Note | null>;
+  remove(note: Note): Promise<void>;
+  list(limit: number, cursor: string | undefined): Promise<{ notes: NoteSummary[]; nextCursor: string | null }>;
 }
 
-export async function saveNote(kv: KVNamespace, note: Note): Promise<void> {
-  // The summary goes in KV metadata (max 1024 bytes), so list_notes can show
-  // a page of notes without reading every value.
-  const summary: NoteSummary = {
-    id: note.id,
-    account: note.account,
-    title: note.title,
-    tag: note.tag,
-    createdAt: note.createdAt,
+/**
+ * The only way to reach notes: a store bound to one owner. There is no
+ * unscoped save, load or list to call by mistake.
+ */
+export function notesFor(kv: KVNamespace, owner: NoteOwner): NoteStore {
+  const prefix = ownerPrefix(owner);
+  const notePrefix = `${prefix}note:`;
+  const indexPrefix = `${prefix}index:`;
+
+  const noteKey = (id: string) => `${notePrefix}${id}`;
+  const indexKey = (note: Pick<Note, "id" | "createdAt">) => {
+    // Zero-padded to 13 digits, so string order matches number order.
+    const newestFirst = String(MAX_TIME - Date.parse(note.createdAt)).padStart(13, "0");
+    return `${indexPrefix}${newestFirst}:${note.id}`;
   };
-  // The note first, then the index: if the second write fails, the note is
-  // still readable by ID instead of the list pointing at nothing.
-  await kv.put(noteKey(note.id), JSON.stringify(note));
-  await kv.put(indexKey(note), "", { metadata: summary });
-}
 
-export async function loadNote(kv: KVNamespace, id: string): Promise<Note | null> {
-  const raw = await kv.get(noteKey(id));
-  if (raw === null) return null;
-  return NoteSchema.parse(JSON.parse(raw));
-}
+  return {
+    async save(note) {
+      // The summary goes in KV metadata (max 1024 bytes), so list_notes can
+      // show a page of notes without reading every value.
+      const summary: NoteSummary = {
+        id: note.id,
+        account: note.account,
+        title: note.title,
+        tag: note.tag,
+        createdAt: note.createdAt,
+      };
+      // The note first, then the index: if the second write fails, the note
+      // is still readable by ID instead of the list pointing at nothing.
+      await kv.put(noteKey(note.id), JSON.stringify(note));
+      await kv.put(indexKey(note), "", { metadata: summary });
+    },
 
-export async function removeNote(kv: KVNamespace, note: Note): Promise<void> {
-  // The index first, so the note leaves the list even if the second delete fails.
-  await kv.delete(indexKey(note));
-  await kv.delete(noteKey(note.id));
-}
+    async load(id) {
+      const raw = await kv.get(noteKey(id));
+      if (raw === null) return null;
+      return NoteSchema.parse(JSON.parse(raw));
+    },
 
-export async function listNoteSummaries(
-  kv: KVNamespace,
-  limit: number,
-  cursor: string | undefined,
-): Promise<{ notes: NoteSummary[]; nextCursor: string | null }> {
-  // Already newest first, because of how the index keys are built.
-  const page = await kv.list<NoteSummary>({ prefix: INDEX_PREFIX, limit, cursor });
-  const notes = page.keys
-    .map((key) => key.metadata)
-    .filter((meta): meta is NoteSummary => meta !== undefined && meta !== null);
-  return { notes, nextCursor: page.list_complete ? null : page.cursor };
+    async remove(note) {
+      // The index first, so the note leaves the list even if the second delete fails.
+      await kv.delete(indexKey(note));
+      await kv.delete(noteKey(note.id));
+    },
+
+    async list(limit, cursor) {
+      // Already newest first, because of how the index keys are built. KV
+      // applies the prefix to every page, so even a cursor taken from another
+      // user's listing can only return keys under THIS owner's prefix.
+      const page = await kv.list<NoteSummary>({ prefix: indexPrefix, limit, cursor });
+      const notes = page.keys
+        .map((key) => key.metadata)
+        .filter((meta): meta is NoteSummary => meta !== undefined && meta !== null);
+      return { notes, nextCursor: page.list_complete ? null : page.cursor };
+    },
+  };
 }
