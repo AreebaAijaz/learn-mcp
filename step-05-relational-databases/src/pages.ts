@@ -110,7 +110,7 @@ const ACCOUNT_LINE = `<p id="account" class="muted" hidden>Signed in as <strong 
 function page(title: string, body: string, script: string): Response {
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · Stockroom notes</title><style>${STYLE}</style></head>
+<title>${title} · Stockroom sales</title><style>${STYLE}</style></head>
 <body>${body}<p id="error" role="alert"></p>
 <script>${SCRIPT}${script}</script></body></html>`;
   return new Response(html, {
@@ -129,8 +129,8 @@ function page(title: string, body: string, script: string): Response {
 function signInPage(): Response {
   return page(
     "Sign in",
-    `<h1>Sign in to Stockroom notes</h1>
-<p class="muted">An AI app wants to connect to your notes. Sign in, or create an account.</p>
+    `<h1>Sign in to Stockroom sales</h1>
+<p class="muted">An AI app wants to connect to your company's sales data. Sign in, or create an account.</p>
 <form id="form">
   <label id="nameRow" hidden>Your name <input name="name" autocomplete="name" maxlength="100"></label>
   <label>Email <input name="email" type="email" autocomplete="email" required maxlength="200"></label>
@@ -165,9 +165,9 @@ function signInPage(): Response {
 function chooseAccountPage(): Response {
   return page(
     "Choose an account",
-    `<h1>Continue to Stockroom notes?</h1>
+    `<h1>Continue to Stockroom sales?</h1>
 <p id="account" hidden>You are signed in as <strong id="who"></strong>.</p>
-<p class="muted">An AI app wants to connect to your notes. Pick the account it should use.</p>
+<p class="muted">An AI app wants to connect to your company's sales data. Pick the account it should use.</p>
 <div class="row"><button id="switch" type="button">Use another account</button><button id="continue" type="button">Continue</button></div>`,
     `
   document.getElementById("continue").addEventListener("click", async () => {
@@ -212,7 +212,7 @@ function consentPage(): Response {
   return page(
     "Allow access",
     `${ACCOUNT_LINE}
-<h1>Allow this app to use your notes?</h1>
+<h1>Allow this app to read your company's sales data?</h1>
 <p>App: <code id="client"></code></p>
 <p class="muted">Access requested: <span id="scopes"></span></p>
 <p class="muted">It will act as you, inside the company you chose, and you can disconnect it at any time.</p>

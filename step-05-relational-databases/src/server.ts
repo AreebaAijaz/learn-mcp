@@ -1,86 +1,26 @@
 import { McpServer } from "@modelcontextprotocol/server";
-// The Worker's bindings (env.NOTES, env.AUTH_DB). createMcpHandler doesn't pass env to the
+// The Worker's bindings (env.AUTH_DB). createMcpHandler doesn't pass env to the
 // factory, and this import reads the same bindings without holding any data.
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import {
-  NOTE_TAGS,
-  NoteId,
-  NoteSchema,
-  NoteSummarySchema,
-  notesFor,
-  untrusted,
-  type Note,
-} from "./notes";
+import { DatabaseUnavailableError, withDb } from "./db";
 import { ROLES, toRole, type Identity } from "./identity";
 import { registerPrompts } from "./prompts";
-import { registerNoteResources } from "./resources";
+import { registerResources } from "./resources";
+import {
+  answerQuestion,
+  compareDesigns,
+  COMPARISON_NAMES,
+  COMPARISONS,
+  describeSchema,
+  QUESTION_NAMES,
+  QUESTIONS,
+  schemaMarkdown,
+} from "./sales";
+import { asData, markdownTable } from "./text";
 
-// --- Input schemas: tight, so a bad call fails early and clearly ------------
-
-const ListNotesInput = z.object({
-  limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(50)
-    .default(20)
-    .describe("How many notes to return in this page, 1 to 50. Defaults to 20."),
-  cursor: z
-    .string()
-    .max(1024)
-    .optional()
-    .describe("The nextCursor from the previous list_notes result, to get the next page. Leave it out for the first page."),
-});
-
-const GetNoteInput = z.object({ id: NoteId });
-
-const CreateNoteInput = z.object({
-  account: z
-    .string()
-    .trim()
-    .min(1, { error: "account is required: name the customer account, for example \"Karachi Foods\"." })
-    .max(100, { error: "account must be 100 characters or fewer." })
-    .describe("The customer account the note is about, for example \"Karachi Foods\"."),
-  title: z
-    .string()
-    .trim()
-    .min(1, { error: "title is required: give the note a short title." })
-    .max(120, { error: "title must be 120 characters or fewer; move the detail into body." })
-    .describe("A short title, for example \"Wants a price list by Friday\"."),
-  body: z
-    .string()
-    .trim()
-    .min(1, { error: "body is required: write the note text." })
-    .max(2000, { error: "body must be 2,000 characters or fewer; shorten it or split it into two notes." })
-    .describe("The full note text, up to 2,000 characters."),
-  tag: z
-    .enum(NOTE_TAGS, { error: `tag must be one of: ${NOTE_TAGS.join(", ")}.` })
-    .default("general")
-    .describe("What kind of note this is. Defaults to \"general\"."),
-});
-
-const DeleteNoteInput = z.object({ id: NoteId });
-
-// --- Output schemas: the shape of structuredContent, for code and widgets ---
-
-const ListNotesOutput = z.object({
-  notes: z.array(NoteSummarySchema).describe("This page of notes, newest first, without their full text."),
-  nextCursor: z
-    .string()
-    .nullable()
-    .describe("Pass this as cursor to get the next page; null when there are no more notes."),
-});
-
-const NoteOutput = z.object({ note: NoteSchema });
-
-const DeleteNoteOutput = z.object({
-  deletedId: z.uuid().describe("The ID of the note that was deleted."),
-});
-
-// No tool here talks to the outside world, so openWorldHint is false on all.
-// Only delete_note destroys data, so only it is destructiveHint: true.
-const READ_ONLY = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+// Every tool here only reads, and none talks to the outside world.
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 
 /**
  * A recoverable tool error: isError tells the model the call failed, and the
@@ -91,20 +31,88 @@ function toolError(text: string) {
   return { isError: true, content: [{ type: "text" as const, text }] };
 }
 
-const STORAGE_ERROR =
-  "The notes store could not be reached just now. Nothing was changed. Try the same call again in a few seconds.";
-
-/** What the factory needs from outside. */
-export interface ServerOptions {
-  /**
-   * Who is calling, resolved by index.ts from the verified token (user and
-   * company) and the membership table (role). Tool handlers read it from here,
-   * never from their arguments: the model can't change whose data it touches.
-   */
-  identity: Identity;
-  /** Called after a note is created or deleted. Sends notifications/resources/list_changed. */
-  onNotesChanged: () => void;
+/**
+ * Turns a database failure into a tool error. The model never sees SQL, rows
+ * or the connection string; the log gets only the error's code.
+ */
+function databaseError(err: unknown) {
+  if (err instanceof DatabaseUnavailableError) {
+    return toolError("The sales database could not be reached just now. Nothing was changed. Try the same call again in a few seconds.");
+  }
+  const code = err && typeof err === "object" && "code" in err ? String(err.code) : "unknown";
+  console.error("sales query failed", { code });
+  return toolError("The sales query failed. Nothing was changed. Try again; if it keeps failing, tell the user the sales data is unavailable.");
 }
+
+// --- Schemas -------------------------------------------------------------------
+// .strict() refuses any field not listed here, so a call can't smuggle in SQL,
+// a company ID or anything else: the company always comes from the token.
+
+const Cell = z.union([z.string(), z.number(), z.null()]);
+const Rows = z.array(z.record(z.string(), Cell));
+
+const questionList = QUESTION_NAMES.map((name) => `${name}: ${QUESTIONS[name].description}`).join("; ");
+
+const AnswerInput = z
+  .object({
+    question: z
+      .enum(QUESTION_NAMES, { error: `question must be one of: ${QUESTION_NAMES.join(", ")}.` })
+      .describe(`Which business question to answer. ${questionList}.`),
+    from: z.iso
+      .date({ error: "from must be a date like 2026-01-01." })
+      .optional()
+      .describe("First day to include, as YYYY-MM-DD. Leave it out to start from the first sale."),
+    to: z.iso
+      .date({ error: "to must be a date like 2026-12-31." })
+      .optional()
+      .describe("Last day to include, as YYYY-MM-DD. Leave it out to go up to the latest sale."),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(50)
+      .default(10)
+      .describe("How many rows a ranked question returns (top_products, top_customers, customer_last_order), 1 to 50. Defaults to 10."),
+  })
+  .strict();
+
+const AnswerOutput = z.object({
+  question: z.enum(QUESTION_NAMES),
+  title: z.string().describe("What the rows answer, in words."),
+  from: z.string().nullable().describe("First day included, or null for no start date."),
+  to: z.string().nullable().describe("Last day included, or null for no end date."),
+  rows: Rows.describe("The answer. Money is a string in Pakistani rupees with two decimals; dates are YYYY-MM-DD strings."),
+});
+
+const CompareInput = z
+  .object({
+    comparison: z
+      .enum(COMPARISON_NAMES, { error: `comparison must be one of: ${COMPARISON_NAMES.join(", ")}.` })
+      .describe(`What to compare between the flat spreadsheet and the normalized tables. ${COMPARISON_NAMES.map((n) => `${n}: ${COMPARISONS[n].description}`).join("; ")}.`),
+  })
+  .strict();
+
+const CompareOutput = z.object({
+  comparison: z.enum(COMPARISON_NAMES),
+  title: z.string(),
+  flat: Rows.describe("The answer from staging.flat_sales, the original spreadsheet."),
+  normalized: Rows.describe("The same answer from the normalized tables."),
+  findings: z.array(z.string()).describe("The differences, each explained (1NF, update anomaly, the price copy kept on purpose)."),
+});
+
+const DescribeOutput = z.object({
+  tables: z.array(
+    z.object({
+      table: z.string(),
+      description: z.string().nullable(),
+      columns: z.array(z.object({ name: z.string(), type: z.string(), nullable: z.boolean(), description: z.string().nullable() })),
+      primaryKey: z.string().nullable(),
+      foreignKeys: z.array(z.string()),
+      unique: z.array(z.string()),
+      checks: z.array(z.string()),
+    }),
+  ),
+});
 
 /** list_company_members returns at most this many people. */
 const MEMBER_LIST_LIMIT = 200;
@@ -129,27 +137,38 @@ const WhoamiOutput = z.object({
   role: z.enum(ROLES).describe("The user's current role in that company: member or admin."),
 });
 
+/** What the factory needs from outside. */
+export interface ServerOptions {
+  /**
+   * Who is calling, resolved by index.ts from the verified token (user and
+   * company) and the membership table (role). Tool handlers read it from here,
+   * never from their arguments: the model can't change whose data it touches.
+   */
+  identity: Identity;
+}
+
+const NO_DATA =
+  "This company has no sales data yet, so there is nothing to answer from. If this is a new company, its sales history needs to be loaded first.";
+
 /**
  * The factory. createMcpHandler calls this on EVERY request, so each request
  * gets its own McpServer and nothing is shared between requests or users.
- * The notes live in KV (env.NOTES), never in this function or the module.
+ * The data lives in Neon and D1, never in this function or the module.
  * `identity` belongs to this one request, so it is safe to close over.
  */
-export function createServer({ identity, onNotesChanged }: ServerOptions): McpServer {
+export function createServer({ identity }: ServerOptions): McpServer {
   const server = new McpServer(
     { name: "learn-mcp-step-05", version: "0.5.0" },
     {
-      // resources/list now returns only the caller's notes, so it must never be
-      // cached or shared. This is also the SDK's default today; we set it
-      // explicitly so a change in that default can't quietly leak a list.
-      // (Each note's read sets the same hint in resources.ts.)
+      // Lists never depend on stored data here, but keep them uncached and
+      // private anyway, so a later change can't quietly share one.
       cacheHints: { "resources/list": { ttlMs: 0, cacheScope: "private" } },
     },
   );
 
-  // Every note read and write below goes through this store, which is bound
-  // to the caller's company and user: keys start org:<orgId>:user:<userId>:.
-  const notes = notesFor(env.NOTES, identity);
+  // Every sales query below gets this company, from the verified token. It is
+  // never a tool argument (the input schemas are strict and have no such field).
+  const orgId = identity.orgId;
 
   server.registerTool(
     "whoami",
@@ -159,7 +178,7 @@ export function createServer({ identity, onNotesChanged }: ServerOptions): McpSe
         "Show who this connection is signed in as: the user ID, the company it acts for, and the user's current role there (member or admin). Use this when the user asks who they are signed in as, which company they are using, or what they are allowed to do.",
       inputSchema: z.object({}),
       outputSchema: WhoamiOutput,
-      annotations: { ...READ_ONLY, idempotentHint: true },
+      annotations: READ_ONLY,
     },
     async () => ({
       content: [
@@ -173,132 +192,87 @@ export function createServer({ identity, onNotesChanged }: ServerOptions): McpSe
   );
 
   server.registerTool(
-    "list_notes",
+    "describe_schema",
     {
-      title: "List account notes",
+      title: "Describe the sales database",
       description:
-        "List the signed-in user's own saved account notes and reminders about customers (calls, meetings, follow-ups), newest first across all pages, as short summaries (account, title, tag, date) without the full text. Use this to browse notes or reminders, or to find a note's ID. To read one note in full, use get_note.",
-      inputSchema: ListNotesInput,
-      outputSchema: ListNotesOutput,
-      annotations: { ...READ_ONLY, idempotentHint: true },
+        "Describe the sales database: every table (customers, categories, products, orders, order_items, and staging.flat_sales, the original spreadsheet), its columns and types, and its primary keys, foreign keys, unique and check constraints. Use this when the user asks how the data is organized, what a table or column means, how tables relate, or to explain the design and its normalization. It shows the structure only, not any rows.",
+      inputSchema: z.object({}).strict(),
+      outputSchema: DescribeOutput,
+      annotations: READ_ONLY,
     },
-    async ({ limit, cursor }) => {
-      let page;
+    async () => {
       try {
-        page = await notes.list(limit, cursor);
-      } catch {
-        // KV rejects a cursor it didn't issue; tell the model how to recover.
-        return toolError(
-          cursor
-            ? "That cursor is not valid or has expired. Call list_notes without a cursor to start from the first page."
-            : STORAGE_ERROR,
-        );
+        const tables = await withDb((db) => describeSchema(db));
+        return { content: [{ type: "text", text: schemaMarkdown(tables) }], structuredContent: { tables } };
+      } catch (err) {
+        return databaseError(err);
       }
-      const lines = page.notes.map((n) => `- ${n.id} · ${n.account} · ${n.title} (${n.tag}, ${n.createdAt})`);
-      const more = page.nextCursor ? "\nMore notes exist: call list_notes again with the nextCursor." : "";
-      const text =
-        page.notes.length === 0
-          ? "There are no notes yet."
-          : untrusted(`${page.notes.length} note(s):\n${lines.join("\n")}`) + more;
-      return { content: [{ type: "text", text }], structuredContent: page };
     },
   );
 
   server.registerTool(
-    "get_note",
+    "answer_business_question",
     {
-      title: "Read an account note",
+      title: "Answer a business question about sales",
       description:
-        "Read one account note in full, by its ID. Use this when the user wants the details of a specific note. If you don't have the ID, call list_notes first.",
-      inputSchema: GetNoteInput,
-      outputSchema: NoteOutput,
-      annotations: { ...READ_ONLY, idempotentHint: true },
+        "Answer one of ten fixed business questions about the signed-in user's company's sales, optionally for a date range: revenue by month, top products, top customers, revenue by category or city, average order value, each customer's last order, products with no sales, products sold at an old price, and orders by weekday. Use this whenever the user asks about sales, revenue, orders, customers or products, such as \"who bought the most last month?\". Pick the closest question; if none fits, say so instead of guessing. Amounts are Pakistani rupees.",
+      inputSchema: AnswerInput,
+      outputSchema: AnswerOutput,
+      annotations: READ_ONLY,
     },
-    async ({ id }) => {
-      let note;
+    async ({ question, from, to, limit }) => {
+      if (from && to && from > to) {
+        return toolError(`from (${from}) is after to (${to}). Swap them, or leave one out.`);
+      }
+      let rows;
       try {
-        note = await notes.load(id);
-      } catch {
-        return toolError(STORAGE_ERROR);
+        rows = await withDb((db) => answerQuestion(db, orgId, question, { from, to, limit }));
+      } catch (err) {
+        return databaseError(err);
       }
-      if (note === null) {
-        return toolError(
-          `You have no note with the ID ${id}. It may have been deleted, the ID may be mistyped, or it may belong to someone else (each user sees only their own notes). Call list_notes to find the right ID.`,
-        );
-      }
-      const text = untrusted(`${note.title} (${note.account}, ${note.tag}, ${note.createdAt})\n\n${note.body}`);
-      return { content: [{ type: "text", text }], structuredContent: { note } };
-    },
-  );
-
-  server.registerTool(
-    "create_note",
-    {
-      title: "Save an account note",
-      description:
-        "Save a new note about a customer account, such as a call, a meeting or a follow-up a sales rep must remember. Use this when the user asks to write down, record, log or remember something about an account. It returns the new note's ID.",
-      inputSchema: CreateNoteInput,
-      outputSchema: NoteOutput,
-      // Writes, but never overwrites: each call adds a new note with a new ID,
-      // so it is not destructive, and not idempotent (a retry makes a second note).
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    },
-    async ({ account, title, body, tag }) => {
-      const note: Note = {
-        id: crypto.randomUUID(),
-        account,
-        title,
-        body,
-        tag,
-        createdAt: new Date().toISOString(),
-      };
-      try {
-        await notes.save(note);
-      } catch {
-        return toolError(STORAGE_ERROR);
-      }
-      // A new note is a new note://{id} resource, so the resource list changed.
-      onNotesChanged();
+      const { title } = QUESTIONS[question];
+      const range = from || to ? ` (${from ?? "start"} to ${to ?? "latest"})` : "";
+      // An aggregate over nothing still returns one row of zeros and nulls.
+      const empty = rows.length === 0 || (question === "average_order_value" && rows[0]?.orders === 0);
+      const text = empty
+        ? `${title}${range}: no matching sales. ${range ? "Try a wider date range." : NO_DATA}`
+        : asData(`${title}${range}, in PKR:\n\n${markdownTable(rows)}`);
       return {
-        content: [{ type: "text", text: `Saved note "${note.title}" for ${note.account} with ID ${note.id}.` }],
-        structuredContent: { note },
+        content: [{ type: "text", text }],
+        structuredContent: { question, title, from: from ?? null, to: to ?? null, rows },
       };
     },
   );
 
   server.registerTool(
-    "delete_note",
+    "compare_designs",
     {
-      title: "Delete an account note",
+      title: "Compare the spreadsheet with the normalized database",
       description:
-        "Permanently delete one account note, such as a saved reminder, call or follow-up about a customer, by its ID. Use this only when the user asks to delete, remove or get rid of a specific note or reminder. If you don't have the ID, call list_notes first.",
-      inputSchema: DeleteNoteInput,
-      outputSchema: DeleteNoteOutput,
-      // destructiveHint lets the host ask the user before this runs.
-      // Idempotent: deleting the same note twice leaves the same end state.
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+        "Run the same question against staging.flat_sales (the company's original, unnormalized sales spreadsheet) and against the normalized tables, and explain every difference: cells listing several products (1NF), a customer with two cities (an update anomaly), and order lines keeping the price they sold at. Use this when the user asks why the old spreadsheet gave odd answers, why normalization matters, or how the two designs differ.",
+      inputSchema: CompareInput,
+      outputSchema: CompareOutput,
+      annotations: READ_ONLY,
     },
-    async ({ id }) => {
+    async ({ comparison }) => {
+      let result;
       try {
-        // KV's delete succeeds even for a missing key, so check first: telling
-        // the model "deleted" for a note that never existed would mislead it.
-        // We also need the note's createdAt to find its index key.
-        const note = await notes.load(id);
-        if (note === null) {
-          return toolError(
-            `You have no note with the ID ${id}, so nothing was deleted. Call list_notes to find the right ID.`,
-          );
-        }
-        await notes.remove(note);
-      } catch {
-        return toolError(STORAGE_ERROR);
+        result = await withDb((db) => compareDesigns(db, orgId, comparison));
+      } catch (err) {
+        return databaseError(err);
       }
-      // The note's resource is gone, so the resource list changed.
-      onNotesChanged();
-      return {
-        content: [{ type: "text", text: `Deleted note ${id}.` }],
-        structuredContent: { deletedId: id },
-      };
+      const { title } = COMPARISONS[comparison];
+      if (result.flat.length === 0 || result.flat[0]?.order_lines === 0) {
+        return {
+          content: [{ type: "text", text: `${title}: ${NO_DATA}` }],
+          structuredContent: { comparison, title, ...result, findings: [NO_DATA] },
+        };
+      }
+      const text = asData(
+        `${title}\n\nFindings:\n${result.findings.map((f) => `- ${f}`).join("\n")}\n\nSpreadsheet (staging.flat_sales):\n${markdownTable(result.flat)}\n\nNormalized tables:\n${markdownTable(result.normalized)}`,
+      );
+      return { content: [{ type: "text", text }], structuredContent: { comparison, title, ...result } };
     },
   );
 
@@ -310,7 +284,7 @@ export function createServer({ identity, onNotesChanged }: ServerOptions): McpSe
         "List the people in the signed-in user's company, with each person's name, email and role (member or admin). Only company admins may use this; for anyone else it returns a permission error. Use this when an admin asks who is in their company or team, or who the admins are.",
       inputSchema: z.object({}),
       outputSchema: ListMembersOutput,
-      annotations: { ...READ_ONLY, idempotentHint: true },
+      annotations: READ_ONLY,
     },
     async () => {
       // The role check runs HERE, inside the handler, on every call. The tool
@@ -356,7 +330,7 @@ export function createServer({ identity, onNotesChanged }: ServerOptions): McpSe
     },
   );
 
-  registerNoteResources(server, notes);
+  registerResources(server);
   registerPrompts(server);
 
   return server;

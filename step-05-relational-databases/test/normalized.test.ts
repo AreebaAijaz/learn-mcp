@@ -6,7 +6,8 @@ import { withDb } from "../src/db";
 
 // The 3NF tables made by 0002 to 0004, on this run's test database. Changes
 // run inside BEGIN ... ROLLBACK on one connection, so no test sees another's
-// rows and the data stays as the migrations left it.
+// rows and the data stays as the migrations left it. Other test files add
+// companies of their own, so every count here reads the demo company only.
 
 type Row = Record<string, unknown>;
 
@@ -29,24 +30,24 @@ const q = <R extends Row>(sql: string, params: unknown[] = []) => withDb((db) =>
 describe("the normalized tables", () => {
   it("hold every customer, category, product, order and order line once", async () => {
     const [counts] = await q<Row>(`
-      SELECT (SELECT count(*)::int FROM customers)   AS customers,
-             (SELECT count(*)::int FROM categories)  AS categories,
-             (SELECT count(*)::int FROM products)    AS products,
-             (SELECT count(*)::int FROM orders)      AS orders,
-             (SELECT count(*)::int FROM order_items) AS order_items`);
+      SELECT (SELECT count(*)::int FROM customers   WHERE org_id = 'org_demo') AS customers,
+             (SELECT count(*)::int FROM categories  WHERE org_id = 'org_demo') AS categories,
+             (SELECT count(*)::int FROM products    WHERE org_id = 'org_demo') AS products,
+             (SELECT count(*)::int FROM orders      WHERE org_id = 'org_demo') AS orders,
+             (SELECT count(*)::int FROM order_items WHERE org_id = 'org_demo') AS order_items`);
     // 908 flat rows: six list cells holding 13 products become 13 lines, so 915.
     expect(counts).toEqual({ customers: 12, categories: 6, products: 14, orders: 367, order_items: 915 });
   });
 
   it("keep total revenue exactly the same as the flat table", async () => {
     const [r] = await q<{ flat: string; normalized: string }>(`
-      SELECT (SELECT sum(unit_price * quantity) FROM staging.flat_sales)::text AS flat,
-             (SELECT sum(unit_price * quantity) FROM order_items)::text        AS normalized`);
+      SELECT (SELECT sum(unit_price * quantity) FROM staging.flat_sales WHERE org_id = 'org_demo')::text AS flat,
+             (SELECT sum(unit_price * quantity) FROM order_items WHERE org_id = 'org_demo')::text        AS normalized`);
     expect(r!.normalized).toBe(r!.flat);
   });
 
   it("store each customer's city once (Indus Grocers is in Karachi, its latest city)", async () => {
-    const rows = await q<{ city: string }>("SELECT city FROM customers WHERE email = 'hello@indusgrocers.pk'");
+    const rows = await q<{ city: string }>("SELECT city FROM customers WHERE org_id = 'org_demo' AND email = 'hello@indusgrocers.pk'");
     expect(rows).toEqual([{ city: "Karachi" }]);
   });
 
@@ -55,7 +56,7 @@ describe("the normalized tables", () => {
       SELECT p.name, i.unit_price::text AS unit_price
         FROM order_items i JOIN products p USING (org_id, product_id)
         JOIN staging.flat_sales f ON f.org_id = i.org_id AND f.order_id = i.order_id
-       WHERE f.product_name = 'Basmati Rice 5kg, Cooking Oil 3L'
+       WHERE f.org_id = 'org_demo' AND f.product_name = 'Basmati Rice 5kg, Cooking Oil 3L'
        ORDER BY p.name`);
     expect(rows).toEqual([
       { name: "Basmati Rice 5kg", unit_price: "2450.00" },
@@ -68,7 +69,7 @@ describe("the normalized tables", () => {
       SELECT p.list_price::text AS list_price,
              string_agg(DISTINCT i.unit_price::text, ', ' ORDER BY i.unit_price::text) AS sold_at
         FROM products p JOIN order_items i USING (org_id, product_id)
-       WHERE p.name = 'Cooking Oil 3L' GROUP BY p.list_price`);
+       WHERE p.org_id = 'org_demo' AND p.name = 'Cooking Oil 3L' GROUP BY p.list_price`);
     expect(oil).toEqual({ list_price: "2090.00", sold_at: "1890.00, 2090.00" });
   });
 

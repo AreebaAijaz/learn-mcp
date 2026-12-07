@@ -2,12 +2,12 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import { AUTH_BASE_PATH } from "./auth";
 import { getAuth, MCP_RESOURCE } from "./auth-instance";
-import { createNotesHandler } from "./handler";
+import { createSalesHandler } from "./handler";
 import { resolveIdentity, toAuthInfo } from "./identity";
 import { renderPage } from "./pages";
 
 // Built once, when the Worker starts (see handler.ts for why that is safe).
-const handler = createNotesHandler();
+const handler = createSalesHandler();
 
 /** Where clients find out how to sign in (RFC 9728). Named in every 401. */
 const RESOURCE_METADATA_URL = `${new URL(MCP_RESOURCE).origin}/.well-known/oauth-protected-resource/mcp`;

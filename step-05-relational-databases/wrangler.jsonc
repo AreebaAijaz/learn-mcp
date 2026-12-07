@@ -16,13 +16,8 @@
   // audience from. .dev.vars overrides it with http://localhost:8787 locally.
   // BETTER_AUTH_SECRET is a secret: `npx wrangler secret put BETTER_AUTH_SECRET`.
   "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-05.muhammadaijaz3333.workers.dev" },
-  // TEMPORARY: the notes store carried over from step 4, given its own
-  // namespace so step 5 never writes into step 4's notes while step 4 is graded.
-  // This step replaces the notes tools with sales data on Neon; when the NOTES
-  // binding goes, delete it with:
-  //   npx wrangler kv namespace delete --namespace-id db61dd8a047a44a1804db528434ccff4
-  // Created with: npx wrangler kv namespace create learn-mcp-step-05-notes
-  "kv_namespaces": [{ "binding": "NOTES", "id": "db61dd8a047a44a1804db528434ccff4" }],
+  // No KV binding: the notes tools of steps 2 to 4 are replaced by sales data
+  // in Neon (DATABASE_URL secret). Business data lives only in Neon from here on.
   // Better Auth's database: users, sessions, companies, members, OAuth clients
   // and signing keys. Auth data only; business data goes to Neon from this step.
   // Created with: npx wrangler d1 create learn-mcp-step-05-auth

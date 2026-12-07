@@ -24,15 +24,19 @@ describe("withDb", () => {
   });
 
   it("closes the connection even when the work throws", async () => {
-    const before = await openConnections();
+    // Remember which server process (backend) served the failing work. Other
+    // test files use this database at the same time, so counting connections
+    // would race; checking for this one backend doesn't.
+    let pid = 0;
     await expect(
       withDb(async (db) => {
-        await db.query("SELECT 1");
+        pid = (await db.query<{ pid: number }>("SELECT pg_backend_pid() AS pid"))[0]!.pid;
         throw new Error("tool failed");
       }),
     ).rejects.toThrow("tool failed");
-    // Only the connection openConnections() itself uses is left.
-    expect(await openConnections()).toBe(before);
+    expect(pid).toBeGreaterThan(0);
+    // The server notices the closed connection within moments.
+    await expect.poll(() => isConnected(pid), { timeout: 5_000, interval: 200 }).toBe(false);
   });
 
   it("surfaces a bad SQL statement as an error from Postgres", async () => {
@@ -67,10 +71,8 @@ describe("the test database", () => {
   });
 });
 
-/** Connections to this run's database, counted from a fresh connection. */
-async function openConnections(): Promise<number> {
-  const [row] = await withDb((db) =>
-    db.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database()"),
-  );
-  return row?.n ?? 0;
+/** Whether a backend process still has a connection open. */
+async function isConnected(pid: number): Promise<boolean> {
+  const [row] = await withDb((db) => db.query<{ open: boolean }>("SELECT count(*) > 0 AS open FROM pg_stat_activity WHERE pid = $1", [pid]));
+  return row?.open ?? false;
 }

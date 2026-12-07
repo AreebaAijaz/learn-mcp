@@ -1,5 +1,12 @@
 import { env } from "cloudflare:workers";
-import { Client, type QueryResultRow } from "pg";
+import pg, { Client, type QueryResultRow } from "pg";
+
+// A Postgres `date` is a calendar day with no time or timezone. By default pg
+// turns it into a JavaScript Date at local midnight, which can shift it by a
+// day wherever the local timezone isn't UTC. Keep it as the text Postgres
+// sends ("2026-01-01"). The queries also format dates and money as text
+// themselves; this guards any query that forgets.
+pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
 
 // The ONLY file in the Worker that imports the Postgres driver. Tools get a
 // small Db object from withDb() and never see pg, a Client or a connection
@@ -30,9 +37,10 @@ export class DatabaseUnavailableError extends Error {
   }
 }
 
-// Fail fast: a tool call should end in a few seconds with a clear error,
-// not hang until the client gives up.
-const CONNECT_TIMEOUT_MS = 5_000;
+// Fail fast: a tool call should end within seconds with a clear error, not
+// hang until the client gives up. Connecting gets longer, because Neon may
+// need a few seconds to wake a compute that was suspended while idle.
+const CONNECT_TIMEOUT_MS = 10_000;
 const QUERY_TIMEOUT_MS = 10_000;
 
 /**
@@ -57,7 +65,12 @@ export async function withDb<T>(fn: (db: Db) => Promise<T>, connectionString: st
   // network dropping) is an unhandled 'error' event and crashes the request.
   // With one, it is logged and the next query fails with a normal error.
   // Only the error code is logged: never SQL, rows or the connection string.
+  // In the Workers runtime the socket also reports its OWN closing, after we
+  // call end(), as an error ("This socket has been closed"); that one is
+  // expected, so it is not logged.
+  let closing = false;
   client.on("error", (err: Error & { code?: string }) => {
+    if (closing) return;
     console.error("postgres client error", { code: err.code ?? "unknown" });
   });
 
@@ -77,6 +90,7 @@ export async function withDb<T>(fn: (db: Db) => Promise<T>, connectionString: st
   } finally {
     // Close the socket even if fn threw. A failure to close is not the
     // caller's problem, so it is logged, not thrown.
+    closing = true;
     await client.end().catch((err: unknown) => {
       console.error("postgres client end failed", { code: errorCode(err) });
     });

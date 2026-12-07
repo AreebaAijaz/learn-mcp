@@ -9,38 +9,36 @@ type Count = { n: number };
 const one = async (sql: string): Promise<number> => (await withDb((db) => db.query<Count>(sql)))[0]!.n;
 
 describe("staging.flat_sales", () => {
-  it("holds a year of order lines, all for the demo company", async () => {
+  // Other test files add companies of their own, so every query here reads
+  // the demo company only.
+  it("holds a year of order lines for the demo company", async () => {
     const [stats] = await withDb((db) =>
-      db.query<{ lines: number; orders: number; first: string; last: string; orgs: number }>(`
+      db.query<{ lines: number; orders: number; first: string; last: string }>(`
         SELECT count(*)::int AS lines, count(DISTINCT order_id)::int AS orders,
-               min(order_date)::text AS first, max(order_date)::text AS last,
-               count(DISTINCT org_id)::int AS orgs
-          FROM staging.flat_sales`),
+               min(order_date)::text AS first, max(order_date)::text AS last
+          FROM staging.flat_sales WHERE org_id = 'org_demo'`),
     );
-    expect(stats).toMatchObject({ orders: 367, first: "2026-01-01", orgs: 1 });
-    expect(stats!.lines).toBeGreaterThan(800);
-    expect(stats!.last.startsWith("2026-12")).toBe(true);
-    expect(await one("SELECT count(*)::int AS n FROM staging.flat_sales WHERE org_id <> 'org_demo'")).toBe(0);
+    expect(stats).toEqual({ lines: 908, orders: 367, first: "2026-01-01", last: "2026-12-30" });
   });
 
   it("repeats each order's customer on every line of that order", async () => {
     // One order, one customer: the repeated details agree within an order.
     expect(
       await one(`SELECT count(*)::int AS n FROM (
-                   SELECT order_id FROM staging.flat_sales GROUP BY order_id
+                   SELECT order_id FROM staging.flat_sales WHERE org_id = 'org_demo' GROUP BY order_id
                    HAVING count(DISTINCT customer_email) > 1) x`),
     ).toBe(0);
   });
 
   it("has six cells with several products in them (the 1NF problem)", async () => {
-    expect(await one("SELECT count(*)::int AS n FROM staging.flat_sales WHERE product_name LIKE '%,%'")).toBe(6);
+    expect(await one("SELECT count(*)::int AS n FROM staging.flat_sales WHERE org_id = 'org_demo' AND product_name LIKE '%,%'")).toBe(6);
   });
 
   it("already shows an update anomaly: Indus Grocers has two cities", async () => {
     const rows = await withDb((db) =>
       db.query<{ customer_name: string; cities: string }>(`
         SELECT customer_name, string_agg(DISTINCT customer_city, ' / ' ORDER BY customer_city) AS cities
-          FROM staging.flat_sales GROUP BY customer_name
+          FROM staging.flat_sales WHERE org_id = 'org_demo' GROUP BY customer_name
         HAVING count(DISTINCT customer_city) > 1`),
     );
     expect(rows).toEqual([{ customer_name: "Indus Grocers", cities: "Hyderabad / Karachi" }]);
@@ -48,9 +46,9 @@ describe("staging.flat_sales", () => {
 
   it("keeps Rawal Retail and Saffron 1g on one order only (the delete anomaly)", async () => {
     expect(
-      await one("SELECT count(DISTINCT order_id)::int AS n FROM staging.flat_sales WHERE customer_name = 'Rawal Retail'"),
+      await one("SELECT count(DISTINCT order_id)::int AS n FROM staging.flat_sales WHERE org_id = 'org_demo' AND customer_name = 'Rawal Retail'"),
     ).toBe(1);
-    expect(await one("SELECT count(*)::int AS n FROM staging.flat_sales WHERE product_name = 'Saffron 1g'")).toBe(1);
+    expect(await one("SELECT count(*)::int AS n FROM staging.flat_sales WHERE org_id = 'org_demo' AND product_name = 'Saffron 1g'")).toBe(1);
   });
 
   it("refuses an order line with no order (the insert anomaly)", async () => {
@@ -67,7 +65,7 @@ describe("staging.flat_sales", () => {
   it("shows the oil price rise: old lines keep the old price", async () => {
     const prices = await withDb((db) =>
       db.query<{ unit_price: string }>(
-        "SELECT DISTINCT unit_price FROM staging.flat_sales WHERE product_name = 'Cooking Oil 3L' ORDER BY 1",
+        "SELECT DISTINCT unit_price FROM staging.flat_sales WHERE org_id = 'org_demo' AND product_name = 'Cooking Oil 3L' ORDER BY 1",
       ),
     );
     expect(prices.map((p) => p.unit_price)).toEqual(["1890.00", "2090.00"]);

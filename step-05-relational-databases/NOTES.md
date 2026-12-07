@@ -134,6 +134,39 @@ npm run db:seed -- --org <your orgId>
 
 It copies every demo row, including the flat spreadsheet, into your company in one transaction, keeping the IDs. It refuses a company that already has sales data, the demo company itself, and anything that doesn't look like a company ID. It seeds whichever branch `MIGRATION_DATABASE_URL` in `.env` points at.
 
+## The sales tools
+
+The notes tools, their `note://` resources, the `summarize_notes` prompt and the `NOTES` KV binding are gone. The server now answers from Neon with three read-only tools, plus `whoami` and `list_company_members` from step 4:
+
+| Tool | What it does | Input |
+| --- | --- | --- |
+| `describe_schema` | The six tables (the five business tables and `staging.flat_sales`), their columns, keys and constraints, read from Postgres's own catalog | none |
+| `answer_business_question` | One of ten fixed questions for the caller's company | `question` (an enum), optional `from` and `to` (YYYY-MM-DD), optional `limit` (1 to 50) |
+| `compare_designs` | The same question against the spreadsheet and the normalized tables, with every difference explained | `comparison`: `counts`, `customer_cities`, `revenue_by_category` or `product_prices` |
+
+The ten questions are `monthly_revenue`, `top_products`, `top_customers`, `revenue_by_category`, `revenue_by_city`, `average_order_value`, `customer_last_order`, `products_not_sold`, `price_changes` and `busiest_weekdays`. Each is one reviewed SQL statement in `src/sales.ts`.
+
+How the tools stay safe and scoped:
+
+- **No SQL from the model.** The model picks a question by name. Its dates and limit go in as parameters (`$2`, `$3`, `$4`), never pasted into SQL. Every input schema is strict, so an extra field such as `sql` or `org_id` is refused.
+- **The company comes only from the token.** `$1` in every query is `identity.orgId`, resolved by `index.ts` from the verified token. No tool has a company input, and the isolation test proves company B can't pass company A's ID.
+- **Money and dates are plain strings.** Postgres formats them (`to_char`, `::numeric(14,2)::text`), and `src/db.ts` keeps any `date` as text, so no timezone can shift a day and no float can round a price.
+- **Names are labelled as data.** Customer and product names came from a spreadsheet, so tool text wraps them as data, not instructions.
+- **Errors are recoverable.** An unreachable database or a failed query returns a "try again" message with no SQL, rows or connection string, and the log gets only the error code.
+- **Annotations:** every tool is `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`.
+
+The other two primitives from step 3 are kept, rebuilt for sales:
+
+- **The `schema://sales` resource:** the schema as Markdown, for a person to attach. It's the same for every company and holds no rows, so it is cached for a minute with `cacheScope: "public"`.
+- **The `review_sales` prompt:** a month's review (optional `month`, like `2026-11`) that tells the model which questions to ask `answer_business_question`.
+
+### Tests for the tools
+
+- `test/business-questions.test.ts`: each of the ten questions against known numbers for the demo company, with cross-checks that the months, categories and weekdays all add up to the year (4,329,305.00 PKR, 367 orders). A company with no data gets no rows from any question.
+- `test/sales-tools.test.ts`: the tools over MCP through the Worker: annotations, strict inputs (a `sql` or `org_id` field is refused), clear errors for a bad question, date or range, and plain answers for a company with no data.
+- `test/isolation.test.ts`: through a real MCP client (the SDK's `Client` and Streamable HTTP transport). Company A has the whole year and company B only January to June; asked the same question, A gets twelve months and 4,329,305.00, B gets six months and 2,168,715.00. A colleague in A sees A's numbers, an empty company sees nothing, and 20 interleaved calls from A and B stay apart.
+- `test/resources-and-prompts.test.ts`: `schema://sales` and `review_sales`.
+
 ## Neon branches
 
 | Branch | Used by | Where its URL lives |

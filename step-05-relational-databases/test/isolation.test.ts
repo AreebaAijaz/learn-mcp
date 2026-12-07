@@ -1,152 +1,95 @@
-import { env, exports } from "cloudflare:workers";
-import { beforeAll, describe, expect, it } from "vitest";
+import type { Client } from "@modelcontextprotocol/client";
+import { env } from "cloudflare:workers";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { callTool, errorText, mcpClient, rpc, seedCompany } from "./helpers/mcp";
 import { connectNewUser, type Connection } from "./helpers/oauth";
 
-// Each user sees only their own notes, and only admins list members.
+// Each company sees only its own sales, and only admins list members.
 //
 // The cast:
-//   alice  admin of her own company
-//   carol  a MEMBER of alice's company (same company, different user)
-//   bob    admin of a different company
-// carol proves the isolation is per USER, not just per company.
+//   alice  admin of company A, which has the whole year of sales
+//   carol  a MEMBER of company A (same company, different user)
+//   bob    admin of company B, which has only January to June
+//   dave   admin of company D, which has no sales at all
+// Sales belong to the company, so carol sees exactly what alice sees.
 
-const ORIGIN = "http://localhost:8787";
-const PROTOCOL_VERSION = "2026-07-28";
-const META = {
-  "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-  "io.modelcontextprotocol/clientInfo": { name: "vitest", version: "1.0.0" },
-  "io.modelcontextprotocol/clientCapabilities": {},
-};
-
-/** Sends one JSON-RPC request to /mcp as `who` and returns the JSON-RPC message. */
-// `any` because this is raw JSON off the wire; the expects check its shape.
-async function rpc(who: Connection, method: string, params: Record<string, unknown> = {}, name?: string): Promise<any> {
-  const response = await exports.default.fetch(`${ORIGIN}/mcp`, {
-    method: "POST",
-    headers: {
-      host: "localhost:8787",
-      authorization: `Bearer ${who.token}`,
-      "content-type": "application/json",
-      accept: "application/json, text/event-stream",
-      "mcp-protocol-version": PROTOCOL_VERSION,
-      "mcp-method": method,
-      ...(name ? { "mcp-name": name } : {}),
-    },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: META } }),
-  });
-  const text = await response.text();
-  if (response.headers.get("content-type")?.includes("text/event-stream")) {
-    return JSON.parse(text.split("\n").find((line) => line.startsWith("data: "))!.slice("data: ".length));
-  }
-  return JSON.parse(text);
-}
-
-const callTool = (who: Connection, name: string, args: Record<string, unknown> = {}) =>
-  rpc(who, "tools/call", { name, arguments: args }, name).then((m) => m.result);
-
-const errorText = (result: { isError?: boolean; content: { text: string }[] }) => {
-  expect(result.isError).toBe(true);
-  return result.content[0]!.text;
-};
-
-async function createNote(who: Connection, title: string): Promise<string> {
-  const result = await callTool(who, "create_note", { account: "Karachi Foods", title, body: `Body of ${title}`, tag: "call" });
-  return result.structuredContent.note.id;
-}
-
-let alice: Connection, carol: Connection, bob: Connection;
-let aliceNote: string;
+let alice: Connection, carol: Connection, bob: Connection, dave: Connection;
+let clientA: Client, clientCarol: Client, clientB: Client, clientD: Client;
 
 beforeAll(async () => {
   alice = await connectNewUser("Alice");
   bob = await connectNewUser("Bob");
+  dave = await connectNewUser("Dave");
   carol = await connectNewUser("Carol", { joinOrgId: alice.orgId, role: "member" });
-  expect(carol.orgId).toBe(alice.orgId); // same company, different user
-  expect(bob.orgId).not.toBe(alice.orgId);
-  aliceNote = await createNote(alice, "Alice's private note");
+  expect(carol.orgId).toBe(alice.orgId);
+  expect(new Set([alice.orgId, bob.orgId, dave.orgId]).size).toBe(3);
+
+  // Different data per company, so a leak would show up as wrong numbers.
+  await seedCompany(alice.orgId);
+  await seedCompany(bob.orgId, "2026-06-30");
+
+  [clientA, clientCarol, clientB, clientD] = await Promise.all([alice, carol, bob, dave].map(mcpClient));
 });
 
-describe("notes tools: each user reaches only their own notes", () => {
-  it("lets the owner read their note", async () => {
-    const result = await callTool(alice, "get_note", { id: aliceNote });
-    expect(result.structuredContent.note.title).toBe("Alice's private note");
-  });
-
-  for (const [label, who] of [["another company's user", () => bob], ["a colleague in the same company", () => carol]] as const) {
-    it(`hides the note from ${label}: get_note says not found`, async () => {
-      expect(errorText(await callTool(who(), "get_note", { id: aliceNote }))).toContain("no note with the ID");
-    });
-
-    it(`stops ${label} deleting it`, async () => {
-      expect(errorText(await callTool(who(), "delete_note", { id: aliceNote }))).toContain("nothing was deleted");
-      // Still there for alice.
-      expect((await callTool(alice, "get_note", { id: aliceNote })).isError).toBeFalsy();
-    });
-
-    it(`leaves it out of ${label}'s list_notes`, async () => {
-      const ids = (await callTool(who(), "list_notes", { limit: 50 })).structuredContent.notes.map((n: { id: string }) => n.id);
-      expect(ids).not.toContain(aliceNote);
-    });
-  }
-
-  it("shows it in the owner's own list_notes", async () => {
-    const ids = (await callTool(alice, "list_notes", { limit: 50 })).structuredContent.notes.map((n: { id: string }) => n.id);
-    expect(ids).toContain(aliceNote);
-  });
+afterAll(async () => {
+  await Promise.all([clientA, clientCarol, clientB, clientD].map((c) => c?.close()));
 });
 
-describe("KV keys: both the note and its index entry carry the owner prefix", () => {
-  it("stores note: and index: keys under org:<orgId>:user:<userId>:, and nothing unprefixed", async () => {
-    const prefix = `org:${alice.orgId}:user:${alice.userId}:`;
-    const owned = (await env.NOTES.list({ prefix })).keys.map((k) => k.name).filter((k) => k.endsWith(aliceNote));
-    expect(owned).toEqual(expect.arrayContaining([`${prefix}note:${aliceNote}`, expect.stringMatching(new RegExp(`^${prefix}index:\\d{13}:${aliceNote}$`))]));
-    expect(owned).toHaveLength(2);
+/** Asks a question through a real MCP client and returns the rows. */
+// `any` rows because structuredContent is untyped JSON; the expects check it.
+async function ask(client: Client, args: Record<string, unknown>): Promise<any[]> {
+  const result = await client.callTool({ name: "answer_business_question", arguments: args });
+  expect(result.isError ?? false, JSON.stringify(result.content)).toBe(false);
+  return (result.structuredContent as { rows: any[] }).rows;
+}
 
-    // Every key in the namespace that mentions this note is under alice's prefix.
-    const all = (await env.NOTES.list()).keys.map((k) => k.name).filter((k) => k.includes(aliceNote));
-    expect(all.every((k) => k.startsWith(prefix))).toBe(true);
+describe("sales: company A and company B ask the same question, through a real MCP client", () => {
+  it("A gets its own twelve months and B its own six", async () => {
+    const [a, b] = await Promise.all([ask(clientA, { question: "monthly_revenue" }), ask(clientB, { question: "monthly_revenue" })]);
+    expect(a.map((r) => r.month)).toEqual(["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]);
+    expect(b.map((r) => r.month)).toEqual(["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"]);
+    // B's months match A's for the same half year: same source, own rows.
+    expect(b).toEqual(a.slice(0, 6));
   });
 
-  it("can't be tricked into another user's index with a cursor from their listing", async () => {
-    // Give alice enough notes for a second page, and take her cursor.
-    await createNote(alice, "Alice page 2a");
-    await createNote(alice, "Alice page 2b");
-    const page = (await callTool(alice, "list_notes", { limit: 1 })).structuredContent;
-    expect(page.nextCursor).toBeTruthy();
+  it("A and B get different totals for the same question", async () => {
+    const [[a], [b]] = await Promise.all([ask(clientA, { question: "average_order_value" }), ask(clientB, { question: "average_order_value" })]);
+    expect(a.revenue).toBe("4329305.00");
+    expect(a.orders).toBe(367);
+    expect(b.revenue).toBe("2168715.00"); // January to June only
+    expect(b.orders).toBe(183);
+  });
 
-    // bob replays alice's cursor: KV keeps applying bob's own prefix, so he
-    // either gets an error or his own (empty) list, never alice's summaries.
-    const replay = await callTool(bob, "list_notes", { limit: 50, cursor: page.nextCursor });
-    if (!replay.isError) {
-      const ids = replay.structuredContent.notes.map((n: { id: string }) => n.id);
-      expect(ids).not.toContain(aliceNote);
-      expect(replay.structuredContent.notes).toEqual([]);
+  it("a colleague in company A sees company A's numbers, not their own copy", async () => {
+    expect(await ask(clientCarol, { question: "top_customers", limit: 3 })).toEqual(await ask(clientA, { question: "top_customers", limit: 3 }));
+  });
+
+  it("a company with no data gets nothing, not someone else's rows", async () => {
+    expect(await ask(clientD, { question: "monthly_revenue" })).toEqual([]);
+    expect(await ask(clientD, { question: "top_products", limit: 50 })).toEqual([]);
+  });
+
+  it("keeps 20 interleaved calls from both companies apart", async () => {
+    const calls: Array<{ company: "A" | "B"; client: Client }> = Array.from({ length: 20 }, (_, i) =>
+      i % 2 === 0 ? { company: "A", client: clientA } : { company: "B", client: clientB },
+    );
+    const answers = await Promise.all(calls.map(({ client }) => ask(client, { question: "average_order_value" })));
+    for (const [i, [rows]] of answers.entries()) {
+      expect(rows.revenue).toBe(calls[i]!.company === "A" ? "4329305.00" : "2168715.00");
     }
   });
-});
 
-describe("note:// resources use the same prefix", () => {
-  it("lists only the caller's own notes in resources/list", async () => {
-    const uris = async (who: Connection) => (await rpc(who, "resources/list")).result.resources.map((r: { uri: string }) => r.uri);
-    expect(await uris(alice)).toContain(`note://${aliceNote}`);
-    expect(await uris(bob)).not.toContain(`note://${aliceNote}`);
-    expect(await uris(carol)).not.toContain(`note://${aliceNote}`);
+  it("compare_designs reads each company's own spreadsheet rows too", async () => {
+    const counts = async (client: Client) =>
+      ((await client.callTool({ name: "compare_designs", arguments: { comparison: "counts" } })).structuredContent as { flat: { order_lines: number }[] }).flat[0]!.order_lines;
+    expect(await counts(clientA)).toBe(908);
+    expect(await counts(clientB)).toBeLessThan(908);
   });
 
-  it("marks resources/list private, so no cache shares it between users", async () => {
-    const result = (await rpc(alice, "resources/list")).result;
-    expect(result.cacheScope).toBe("private");
-  });
-
-  it("reads note://<id> for the owner and answers not found for anyone else", async () => {
-    const uri = `note://${aliceNote}`;
-    const own = await rpc(alice, "resources/read", { uri }, uri);
-    expect(own.result.contents[0].text).toContain("Alice's private note");
-    for (const other of [bob, carol]) {
-      const read = await rpc(other, "resources/read", { uri }, uri);
-      expect(read.result).toBeUndefined();
-      expect(JSON.stringify(read.error)).toContain("No note exists");
-    }
+  it("refuses a company ID passed as an argument, so B can't ask for A's data", async () => {
+    const result = await clientB.callTool({ name: "answer_business_question", arguments: { question: "monthly_revenue", org_id: alice.orgId } }).catch((e: Error) => ({ isError: true, content: [{ type: "text", text: e.message }] }));
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("org_id");
   });
 });
 
@@ -163,7 +106,7 @@ describe("list_company_members: admins only, checked inside the handler on every
   });
 
   it("lists the admin's own company only, with roles", async () => {
-    const result = await callTool(alice, "list_company_members");
+    const { result } = await callTool(alice, "list_company_members");
     expect(result.isError).toBeFalsy();
     const members = result.structuredContent.members as { email: string; role: string }[];
     expect(members.map((m) => [m.email, m.role])).toEqual([
@@ -178,7 +121,7 @@ describe("list_company_members: admins only, checked inside the handler on every
       env.AUTH_DB.prepare(`UPDATE "member" SET "role" = ? WHERE "userId" = ? AND "organizationId" = ?`).bind(role, carol.userId, alice.orgId).run();
 
     await setRole("admin");
-    expect((await callTool(carol, "list_company_members")).isError).toBeFalsy();
+    expect((await callTool(carol, "list_company_members")).result.isError).toBeFalsy();
 
     await setRole("member");
     expect(errorText(await callTool(carol, "list_company_members"))).toContain("Forbidden (403)");
