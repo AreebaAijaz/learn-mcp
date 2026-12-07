@@ -5,6 +5,7 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { DatabaseUnavailableError, withDb } from "./db";
 import { ROLES, toRole, type Identity } from "./identity";
+import { InvalidCursorError, listOrders, SUMMARY_GROUP_NAMES, SUMMARY_GROUPS, summarizeSales } from "./orders";
 import { registerPrompts } from "./prompts";
 import { registerResources } from "./resources";
 import {
@@ -112,6 +113,101 @@ const DescribeOutput = z.object({
       checks: z.array(z.string()),
     }),
   ),
+});
+
+// Shared by list_orders and get_sales_summary.
+const FromDate = z.iso
+  .date({ error: "from must be a date like 2026-01-01." })
+  .optional()
+  .describe("First day to include, as YYYY-MM-DD. Leave it out to start from the first sale.");
+const ToDate = z.iso
+  .date({ error: "to must be a date like 2026-12-31." })
+  .optional()
+  .describe("Last day to include, as YYYY-MM-DD. Leave it out to go up to the latest sale.");
+const Money = z.string().describe("An amount in Pakistani rupees, as text with two decimals.");
+
+const ListOrdersInput = z
+  .object({
+    from: FromDate,
+    to: ToDate,
+    customer: z
+      .string()
+      .trim()
+      .min(1, { error: "customer must not be empty. Leave it out to list every customer's orders." })
+      .max(100, { error: "customer must be at most 100 characters." })
+      .optional()
+      .describe("Only orders from customers whose name contains this text, any case, e.g. \"rawal\"."),
+    product: z
+      .string()
+      .trim()
+      .min(1, { error: "product must not be empty. Leave it out to list orders of every product." })
+      .max(100, { error: "product must be at most 100 characters." })
+      .optional()
+      .describe("Only orders with at least one line for a product whose name contains this text, any case, e.g. \"rice\"."),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(50)
+      .default(20)
+      .describe("How many orders on this page, 1 to 50. Defaults to 20."),
+    cursor: z
+      .string()
+      .min(1)
+      .max(1000)
+      .optional()
+      .describe("Leave out for the first (newest) page. For the next page, pass nextCursor from the previous result exactly, with the same filters."),
+  })
+  .strict();
+
+const ListOrdersOutput = z.object({
+  orders: z
+    .array(
+      z.object({
+        order_id: z.string(),
+        order_date: z.string().describe("YYYY-MM-DD."),
+        customer: z.string(),
+        city: z.string(),
+        lines: z.number().describe("How many products are on the order."),
+        units: z.number().describe("Total quantity across the order's lines."),
+        total: Money,
+      }),
+    )
+    .describe("This page of orders, newest first."),
+  nextCursor: z.string().nullable().describe("Pass as cursor to get the next page; null when this is the last page."),
+  matching: z
+    .object({ orders: z.number(), revenue: Money })
+    .describe("Every order the filters match across all pages, and their total value."),
+});
+
+const SummaryInput = z
+  .object({
+    group_by: z
+      .enum(SUMMARY_GROUP_NAMES, { error: `group_by must be one of: ${SUMMARY_GROUP_NAMES.join(", ")}.` })
+      .describe("month: revenue and orders for every month in the range. product: the products that brought in the most. customer: the customers who spent the most."),
+    from: FromDate,
+    to: ToDate,
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(50)
+      .default(10)
+      .describe("For product and customer: how many to show, highest revenue first, 1 to 50 (default 10). The rest are added up as other_revenue. Every month is always shown."),
+  })
+  .strict();
+
+const SummaryOutput = z.object({
+  group_by: z.enum(SUMMARY_GROUP_NAMES),
+  title: z.string(),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  rows: Rows.describe("One row per month, product or customer. Money is text in PKR with two decimals."),
+  totals: z
+    .object({ orders: z.number(), months: z.number(), products: z.number(), customers: z.number(), revenue: Money })
+    .describe("The whole range: orders, months, products and customers with sales, and total revenue."),
+  groups: z.number().describe("How many months, products or customers had sales in the range."),
+  other_revenue: Money.nullable().describe("Revenue of the products or customers not shown; null when all are shown."),
 });
 
 /** list_company_members returns at most this many people. */
@@ -241,6 +337,81 @@ export function createServer({ identity }: ServerOptions): McpServer {
       return {
         content: [{ type: "text", text }],
         structuredContent: { question, title, from: from ?? null, to: to ?? null, rows },
+      };
+    },
+  );
+
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders, a page at a time",
+      description:
+        "List the signed-in user's company's individual orders, newest first, one page at a time: order ID, date, customer, city, number of lines, units and total. Filter by date range, part of a customer's name or part of a product's name. Every page also says how many orders match in all and their total value, so you can answer \"how many orders did X place?\" from the first page. Use this when the user wants to see, find or browse specific orders. For totals by month, product or customer use get_sales_summary instead, and for other business questions use answer_business_question. To see more, call again with nextCursor and the same filters. Amounts are Pakistani rupees.",
+      inputSchema: ListOrdersInput,
+      outputSchema: ListOrdersOutput,
+      annotations: READ_ONLY,
+    },
+    async ({ from, to, customer, product, limit, cursor }) => {
+      if (from && to && from > to) {
+        return toolError(`from (${from}) is after to (${to}). Swap them, or leave one out.`);
+      }
+      let page;
+      try {
+        page = await withDb((db) => listOrders(db, orgId, { from, to, customer, product }, { limit, cursor }));
+      } catch (err) {
+        if (err instanceof InvalidCursorError) return toolError(err.message);
+        return databaseError(err);
+      }
+      const { orders, nextCursor, matching } = page;
+      const filtered = Boolean(from || to || customer || product);
+      let text: string;
+      if (matching.orders === 0) {
+        text = filtered ? "No orders match these filters. Try a wider date range or a shorter name." : NO_DATA;
+      } else {
+        const more = nextCursor ? "More orders follow: call list_orders again with this nextCursor and the same filters." : "This is the last page.";
+        text = asData(
+          `Showing ${orders.length} of ${matching.orders} matching orders (worth PKR ${matching.revenue} in all), newest first:\n\n${markdownTable(orders)}\n\n${more}`,
+        );
+      }
+      return { content: [{ type: "text", text }], structuredContent: { orders, nextCursor, matching } };
+    },
+  );
+
+  server.registerTool(
+    "get_sales_summary",
+    {
+      title: "Summarize sales by month, product or customer",
+      description:
+        "Total the signed-in user's company's sales for a date range, grouped by month, product or customer, with the grand total for the range (orders, revenue, and how many months, products and customers had sales). For product and customer it shows the top ones by revenue and adds up the rest as other_revenue, so the totals always add up. Use this when the user asks for a summary, a breakdown or totals, such as \"sales by month this year\" or \"our top 5 customers in March\". To see individual orders use list_orders instead. Amounts are Pakistani rupees.",
+      inputSchema: SummaryInput,
+      outputSchema: SummaryOutput,
+      annotations: READ_ONLY,
+    },
+    async ({ group_by, from, to, limit }) => {
+      if (from && to && from > to) {
+        return toolError(`from (${from}) is after to (${to}). Swap them, or leave one out.`);
+      }
+      let summary;
+      try {
+        summary = await withDb((db) => summarizeSales(db, orgId, group_by, { from, to, limit }));
+      } catch (err) {
+        return databaseError(err);
+      }
+      const { rows, totals, groups, otherRevenue } = summary;
+      const title = QUESTIONS[SUMMARY_GROUPS[group_by]].title;
+      const range = from || to ? ` (${from ?? "start"} to ${to ?? "latest"})` : "";
+      let text: string;
+      if (totals.orders === 0) {
+        text = `${title}${range}: no matching sales. ${range ? "Try a wider date range." : NO_DATA}`;
+      } else {
+        const rest = otherRevenue === null ? "" : `\n\nThe other ${groups - rows.length} ${group_by}s add up to PKR ${otherRevenue}.`;
+        text = asData(
+          `${title}${range}, in PKR. In all: ${totals.orders} orders worth ${totals.revenue}, from ${totals.customers} customers, ${totals.products} products and ${totals.months} months.\n\n${markdownTable(rows)}${rest}`,
+        );
+      }
+      return {
+        content: [{ type: "text", text }],
+        structuredContent: { group_by, title, from: from ?? null, to: to ?? null, rows, totals, groups, other_revenue: otherRevenue },
       };
     },
   );

@@ -27,7 +27,9 @@ describe("tools/list", () => {
       "answer_business_question",
       "compare_designs",
       "describe_schema",
+      "get_sales_summary",
       "list_company_members",
+      "list_orders",
       "whoami",
     ]);
   });
@@ -40,7 +42,7 @@ describe("tools/list", () => {
   });
 
   it("offers no input that could carry SQL or a company, and refuses extra fields", () => {
-    for (const name of ["describe_schema", "answer_business_question", "compare_designs"]) {
+    for (const name of ["describe_schema", "answer_business_question", "compare_designs", "list_orders", "get_sales_summary"]) {
       const schema = tools[name].inputSchema;
       expect(schema.additionalProperties, name).toBe(false);
       const fields = Object.keys(schema.properties ?? {});

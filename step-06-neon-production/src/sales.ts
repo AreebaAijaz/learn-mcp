@@ -32,11 +32,12 @@ interface Question {
   sql: string;
 }
 
-// Shared pieces. $1 company, $2 from, $3 to (NULL means no bound).
-const IN_RANGE = `($2::date IS NULL OR o.order_date >= $2::date) AND ($3::date IS NULL OR o.order_date <= $3::date)`;
-const LINES = `orders o JOIN order_items i ON i.org_id = o.org_id AND i.order_id = o.order_id`;
-const MONEY = (expr: string) => `(${expr})::numeric(14,2)::text`;
-const REVENUE = "sum(i.quantity * i.unit_price)";
+// Shared pieces, also used by the list and summary tools (orders.ts).
+// $1 company, $2 from, $3 to (NULL means no bound).
+export const IN_RANGE = `($2::date IS NULL OR o.order_date >= $2::date) AND ($3::date IS NULL OR o.order_date <= $3::date)`;
+export const LINES = `orders o JOIN order_items i ON i.org_id = o.org_id AND i.order_id = o.order_id`;
+export const MONEY = (expr: string) => `(${expr})::numeric(14,2)::text`;
+export const REVENUE = "sum(i.quantity * i.unit_price)";
 
 export const QUESTIONS = {
   monthly_revenue: {
