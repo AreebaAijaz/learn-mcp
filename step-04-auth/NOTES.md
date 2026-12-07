@@ -2,7 +2,7 @@ Live MCP URL: https://learn-mcp-step-04.muhammadaijaz3333.workers.dev/mcp
 
 Sign-in: OAuth with Better Auth (email and password). Each user sees only their own notes, and only company admins can list members.
 
-Project defence video: TODO, paste your link here
+Project defence video: https://youtu.be/u5b-6_BEVuc
 
 # Step 04: Auth
 
@@ -37,7 +37,7 @@ New files: `src/auth.ts`, `src/auth-instance.ts`, `src/cimd-fetch.ts`, `src/iden
 - `switch-account.test.ts`: "Not you?" signs the first account out and finishes the connection as the second.
 - The step 3 tests (`stateless`, `resources-and-prompts`) now send a token.
 
-## Client testing (6–7 December 2026)
+## Client testing
 - **Claude (claude.ai):** added the connector, signed up, approved consent, then asked "Who am I signed in as?", "List my notes" and "List my company's members". All three worked as admin (`claude.png`).
 - **ChatGPT:** at first ChatGPT reused the account still signed in from Claude's sign-in in the same browser, without asking. I added the "Signed in as … Not you? Use another account" line to the consent and picker pages, then connected ChatGPT from another browser with a second account. It sees only its own company and its own note (`chatgpt.png`).
 

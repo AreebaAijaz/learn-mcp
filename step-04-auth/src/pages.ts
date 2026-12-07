@@ -162,6 +162,21 @@ function signInPage(): Response {
   );
 }
 
+function chooseAccountPage(): Response {
+  return page(
+    "Choose an account",
+    `<h1>Continue to Stockroom notes?</h1>
+<p id="account" hidden>You are signed in as <strong id="who"></strong>.</p>
+<p class="muted">An AI app wants to connect to your notes. Pick the account it should use.</p>
+<div class="row"><button id="switch" type="button">Use another account</button><button id="continue" type="button">Continue</button></div>`,
+    `
+  document.getElementById("continue").addEventListener("click", async () => {
+    showError("");
+    try { follow(await call("/oauth2/continue", { selected: true })); } catch (error) { showError(error.message); }
+  });`,
+  );
+}
+
 function chooseCompanyPage(): Response {
   return page(
     "Choose a company",
@@ -220,6 +235,8 @@ export function renderPage(pathname: string): Response | null {
   switch (pathname) {
     case PAGES.signIn:
       return signInPage();
+    case PAGES.chooseAccount:
+      return chooseAccountPage();
     case PAGES.chooseCompany:
       return chooseCompanyPage();
     case PAGES.consent:

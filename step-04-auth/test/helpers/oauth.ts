@@ -105,6 +105,15 @@ export async function nextUrl(response: Response): Promise<string> {
   return response.headers.get("location") ?? (await response.json<{ url: string }>()).url;
 }
 
+/**
+ * Answers "Continue as … or use another account?", which shows whenever a
+ * connection starts in a browser that is already signed in.
+ */
+export async function continueAsSignedInUser(browser: Browser, at: string): Promise<string> {
+  if (new URL(at, ORIGIN).pathname !== "/choose-account") return at;
+  return (await browser.post("/oauth2/continue", { selected: true, oauth_query: queryOf(at) })).url;
+}
+
 /** Consents if asked (consent can be remembered), then swaps the code for a token. */
 export async function finish(browser: Browser, client: string, at: string, verifier: string, resource: string | null): Promise<string> {
   let url = at;
@@ -170,7 +179,7 @@ export async function connectNewUser(name = "Test User", options: ConnectOptions
       .run();
     // Connect again: with two companies the picker appears, and we choose joinOrgId.
     const second = await startAuthorize(client, resource);
-    const toPicker = await nextUrl(await browser.fetch(second.url));
+    const toPicker = await continueAsSignedInUser(browser, await nextUrl(await browser.fetch(second.url)));
     if (new URL(toPicker, ORIGIN).pathname !== "/choose-company") throw new Error(`Expected the company picker, got ${toPicker}`);
     await browser.post("/organization/set-active", { organizationId: joinOrgId });
     const afterPick = (await browser.post("/oauth2/continue", { postLogin: true, oauth_query: queryOf(toPicker) })).url;

@@ -47,6 +47,7 @@ export const AUTH_BASE_PATH = "/api/auth";
 /** The pages the OAuth flow sends the browser to (served by pages.ts). */
 export const PAGES = {
   signIn: "/sign-in",
+  chooseAccount: "/choose-account",
   chooseCompany: "/choose-company",
   consent: "/consent",
 } as const;
@@ -153,6 +154,17 @@ export function createAuth({ baseURL, secret, db, waitUntil }: AuthConfig) {
         // Where to send the browser when the user must sign in or consent.
         loginPage: PAGES.signIn,
         consentPage: PAGES.consent,
+
+        // Already signed in when an app starts connecting? Always ask "Continue
+        // as <email>, or use another account?". Without this, an app connecting
+        // a second time (consent remembered, one company) goes straight through
+        // with whoever is signed in in that browser, and no page is ever shown.
+        // Better Auth asks only at the start of a connection, never right after
+        // a fresh sign-in, and continues once the page posts selected: true.
+        selectAccount: {
+          page: PAGES.chooseAccount,
+          shouldRedirect: async () => true,
+        },
 
         // Choice 3: after sign-in, before consent, pick the company to connect.
         postLogin: {

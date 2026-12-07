@@ -41,6 +41,54 @@ describe("pages that show who is signed in", () => {
   }
 });
 
+describe("an app connecting again in a browser that is already signed in (the ChatGPT case)", () => {
+  // First connection: sign up and consent, so the consent is remembered.
+  async function connectedOnce() {
+    const browser = new Browser();
+    const client = await getClientId(browser);
+    const first = await startAuthorize(client, RESOURCE);
+    const toSignIn = await nextUrl(await browser.fetch(first.url));
+    const email = `r-${crypto.randomUUID()}@example.com`;
+    const signedUp = await browser.post("/sign-up/email", { name: "R", email, password: crypto.randomUUID(), oauth_query: queryOf(toSignIn) });
+    const token = await finish(browser, client, signedUp.url, first.verifier, RESOURCE);
+    return { browser, client, email, userId: readClaims(token).sub };
+  }
+
+  it("is asked who to continue as, instead of going straight through", async () => {
+    const { browser, client } = await connectedOnce();
+    const again = await startAuthorize(client, RESOURCE);
+    const next = await nextUrl(await browser.fetch(again.url));
+    // Before the fix this was the app's redirect with a code: no page at all.
+    expect(new URL(next, ORIGIN).pathname).toBe("/choose-account");
+  });
+
+  it("Continue finishes as the signed-in user", async () => {
+    const { browser, client, userId } = await connectedOnce();
+    const again = await startAuthorize(client, RESOURCE);
+    const next = await nextUrl(await browser.fetch(again.url));
+    const afterContinue = (await browser.post("/oauth2/continue", { selected: true, oauth_query: queryOf(next) })).url;
+    const token = await finish(browser, client, afterContinue, again.verifier, RESOURCE);
+    expect(readClaims(token).sub).toBe(userId);
+  });
+
+  it("Use another account signs out and asks to sign in", async () => {
+    const { browser, client } = await connectedOnce();
+    const again = await startAuthorize(client, RESOURCE);
+    const chooser = await nextUrl(await browser.fetch(again.url));
+    expect((await browser.post("/sign-out", {})).success).toBe(true);
+    const restart = restartAuthorizeUrl(new URL(chooser, ORIGIN).search, AUTH);
+    const afterRestart = await nextUrl(await browser.fetch(`${ORIGIN}${restart}`));
+    expect(new URL(afterRestart, ORIGIN).pathname).toBe("/sign-in");
+  });
+
+  it("the page shows the account and both buttons", async () => {
+    const html = await (await exports.default.fetch(`${ORIGIN}/choose-account`, { headers: { host: "localhost:8787" } })).text();
+    expect(html).toContain('id="who"');
+    expect(html).toContain("Use another account");
+    expect(html).toContain("Continue");
+  });
+});
+
 describe("switching account in the middle of connecting", () => {
   it("signs the first account out and finishes the connection as the second one", async () => {
     const browser = new Browser();
