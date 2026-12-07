@@ -9,7 +9,7 @@
 import { Client } from "pg";
 import { applyMigrations } from "../scripts/migrate-core.ts";
 import { readMigrationDir } from "../scripts/migration-files.ts";
-import { databaseUrl, testDatabaseName, testServerUrl } from "./postgres-config.ts";
+import { CONNECTOR_ROLE, connectorPassword, databaseUrl, testDatabaseName, testServerUrl } from "./postgres-config.ts";
 
 /** A run that crashed before its teardown leaves its database behind; clear those after an hour. */
 const STALE_AFTER_MS = 60 * 60 * 1000;
@@ -44,6 +44,15 @@ export default async function setup(): Promise<() => Promise<void>> {
   try {
     await db.connect();
     await applyMigrations(db, await readMigrationDir());
+    // 0005 created the connector role without a password (the file is
+    // committed). Give it this run's random one, so the Worker under test can
+    // sign in as it. ALTER ROLE can't take a $1 parameter, so the password is
+    // passed as a parameter to format(), which quotes it as a literal (%L).
+    const { rows } = await db.query<{ sql: string }>(
+      `SELECT format('ALTER ROLE ${CONNECTOR_ROLE} WITH PASSWORD %L', $1::text) AS sql`,
+      [connectorPassword()],
+    );
+    await db.query(rows[0]!.sql);
   } catch (err) {
     await db.end().catch(() => {});
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);

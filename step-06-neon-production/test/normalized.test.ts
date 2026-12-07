@@ -13,7 +13,7 @@ type Row = Record<string, unknown>;
 
 /** Runs `fn` in a transaction that is always rolled back. */
 async function inRollback<T>(fn: (client: Client) => Promise<T>): Promise<T> {
-  const client = new Client({ connectionString: env.DATABASE_URL });
+  const client = new Client({ connectionString: env.TEST_OWNER_DATABASE_URL });
   client.on("error", () => {});
   await client.connect();
   try {

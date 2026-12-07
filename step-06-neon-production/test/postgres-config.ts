@@ -10,7 +10,8 @@
 // be a branch you care about. Neon hostnames are endpoint IDs
 // (ep-cool-darkness-123456...), not branch names, so the checks are:
 //   1. the endpoint must differ from every other database URL in .dev.vars and
-//      .env (DATABASE_URL, MIGRATION_DATABASE_URL: your dev and step-06 branches);
+//      .env (MIGRATION_DATABASE_URL and the local Hyperdrive string: your dev
+//      and step-06 branches);
 //   2. the hostname must not mention step-06, step-06-dev, dev, main or prod;
 //   3. (in global-setup.ts) the branch's database must have no tables.
 import { existsSync, readFileSync } from "node:fs";
@@ -105,5 +106,36 @@ export function testDatabaseName(): string {
 export function databaseUrl(database: string): string {
   const u = new URL(testServerUrl());
   u.pathname = `/${database}`;
+  return u.toString();
+}
+
+/** The least-privilege role the Worker connects as (db/migrations/0005). */
+export const CONNECTOR_ROLE = "stockroom_app";
+
+/**
+ * A random password for the connector role, new for each run. The global setup
+ * sets it on the test branch, and the Worker under test connects with it, so
+ * the tests exercise the real role's rights, and no password is ever written
+ * to a file. Kept in process.env so the config and the global setup (same
+ * process) agree.
+ */
+export function connectorPassword(): string {
+  process.env.TEST_CONNECTOR_PASSWORD ??= [...crypto.getRandomValues(new Uint8Array(32))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const password = process.env.TEST_CONNECTOR_PASSWORD;
+  if (!/^[0-9a-f]{64}$/.test(password)) throw new Error("Unexpected connector password format.");
+  return password;
+}
+
+/**
+ * The run's database as the connector role: what the Worker's HYPERDRIVE
+ * binding points at in the tests. Same test branch, same database; only the
+ * user and password differ from the owner's URL.
+ */
+export function connectorUrl(database: string): string {
+  const u = new URL(databaseUrl(database));
+  u.username = CONNECTOR_ROLE;
+  u.password = connectorPassword();
   return u.toString();
 }

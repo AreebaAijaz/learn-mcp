@@ -6,13 +6,14 @@
 BETTER_AUTH_URL=http://localhost:8787
 # Signs cookies and OAuth queries, and encrypts the JWT signing keys. 32+ random bytes.
 BETTER_AUTH_SECRET=replace-with-a-long-random-value
-# Neon, your DEV branch, the POOLED connection string (host has -pooler in it).
-# The Worker opens a short connection per request, which the pooler handles well.
-# In production: npx wrangler secret put DATABASE_URL  (the step-06 branch's pooled string)
-DATABASE_URL=postgresql://user:password@ep-example-pooler.region.aws.neon.tech/neondb?sslmode=verify-full
-# Neon, the EMPTY step-06-test branch that exists only for `npm test`. Each run
-# creates its own database there, migrates it and drops it. The tests refuse
-# this URL if it has the same endpoint as DATABASE_URL or MIGRATION_DATABASE_URL,
-# if its host names step-06, dev, main or prod, or if its database has tables.
-# The role needs CREATEDB (the branch's owner role, neondb_owner, has it).
+# No DATABASE_URL: the Worker reaches Neon only through the HYPERDRIVE binding.
+# For `npm run dev`, set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+# in .env instead (see .env.example).
+
+# Neon, the EMPTY step-06-test branch that exists only for `npm test`, as its
+# OWNER role (neondb_owner, which has CREATEDB and CREATEROLE). Each run creates
+# its own database there, migrates it, gives the stockroom_app role a random
+# password for the run, and drops the database at the end. The tests refuse
+# this URL if it has the same endpoint as any other database URL here or in
+# .env, if its host names step-06, dev, main or prod, or if its database has tables.
 TEST_DATABASE_URL=postgresql://user:password@ep-example-test.region.aws.neon.tech/neondb?sslmode=verify-full

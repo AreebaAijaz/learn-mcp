@@ -84,7 +84,7 @@ export async function mcpClient(who: Connection): Promise<Client> {
  * day, so two companies can hold different numbers.
  */
 export async function seedCompany(orgId: string, until?: string): Promise<void> {
-  const client = new PgClient({ connectionString: env.DATABASE_URL });
+  const client = new PgClient({ connectionString: env.TEST_OWNER_DATABASE_URL });
   client.on("error", () => {});
   await client.connect();
   try {

@@ -1,12 +1,12 @@
-// DATABASE_URL and BETTER_AUTH_SECRET are secrets, so they are not in
-// wrangler.jsonc. `wrangler types` adds them to Env only if they are in your
-// .dev.vars; declaring them here as well keeps the typecheck working on a
-// machine (or CI) without that file.
-// Production: npx wrangler secret put DATABASE_URL (and BETTER_AUTH_SECRET)
+// BETTER_AUTH_SECRET is a secret, so it is not in wrangler.jsonc. `wrangler
+// types` adds it to Env only if it is in your .dev.vars; declaring it here as
+// well keeps the typecheck working on a machine (or CI) without that file.
+// Production: npx wrangler secret put BETTER_AUTH_SECRET
+//
+// There is no DATABASE_URL any more: the Worker reaches Neon only through the
+// HYPERDRIVE binding in wrangler.jsonc, and holds no connection string itself.
 declare namespace Cloudflare {
   interface Env {
-    /** Neon's POOLED connection string for this step's branch. */
-    DATABASE_URL: string;
     /** Signs cookies and OAuth queries, and encrypts the JWT signing keys. */
     BETTER_AUTH_SECRET: string;
   }

@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { withDb } from "../src/db";
 
@@ -52,12 +53,16 @@ describe("staging.flat_sales", () => {
   });
 
   it("refuses an order line with no order (the insert anomaly)", async () => {
+    // As the OWNER role: this checks the table's NOT NULL constraint, and the
+    // server's role may not write to staging.flat_sales at all.
     await expect(
-      withDb((db) =>
-        db.query(
-          `INSERT INTO staging.flat_sales (row_no, org_id, product_name, product_category, unit_price)
-           VALUES (100000, 'org_demo', 'Green Tea 25 bags', 'Beverages', 360.00)`,
-        ),
+      withDb(
+        (db) =>
+          db.query(
+            `INSERT INTO staging.flat_sales (row_no, org_id, product_name, product_category, unit_price)
+             VALUES (100000, 'org_demo', 'Green Tea 25 bags', 'Beverages', 360.00)`,
+          ),
+        env.TEST_OWNER_DATABASE_URL,
       ),
     ).rejects.toThrow(/null value in column "order_id"/);
   });

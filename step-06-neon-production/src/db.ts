@@ -10,9 +10,10 @@ pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
 
 // The ONLY file in the Worker that imports the Postgres driver. Tools get a
 // small Db object from withDb() and never see pg, a Client or a connection
-// string. Step 6 changes this one file: the connection string comes from
-// Hyperdrive instead of the DATABASE_URL secret, and withDb grows into
-// forTenant (a transaction with the company set for row-level security).
+// string. The connection string comes from the Hyperdrive binding and connects
+// as the least-privilege role stockroom_app (db/migrations/0005). Later in this
+// step withDb grows into forTenant (a transaction with the company set for
+// row-level security).
 
 /** What a tool may do with the database: run one parameterized query. */
 export interface Db {
@@ -49,12 +50,16 @@ const QUERY_TIMEOUT_MS = 10_000;
  *
  * Why a new Client every time, and never one at module level: a Worker must
  * not keep anything between requests (book lesson 17.4), and a socket opened
- * during one request can't be used by another. Neon's pooled endpoint (or, in
- * step 6, Hyperdrive) makes these short connections cheap.
+ * during one request can't be used by another. Hyperdrive keeps the real
+ * connections to Neon open in its pool, so opening and closing this one is
+ * cheap: Cloudflare's guide says to make a new Client per request.
  *
- * `connectionString` defaults to the DATABASE_URL secret; tests pass their own.
+ * `connectionString` defaults to the Hyperdrive binding's; tests pass their own.
  */
-export async function withDb<T>(fn: (db: Db) => Promise<T>, connectionString: string = env.DATABASE_URL): Promise<T> {
+export async function withDb<T>(
+  fn: (db: Db) => Promise<T>,
+  connectionString: string = env.HYPERDRIVE.connectionString,
+): Promise<T> {
   const client = new Client({
     connectionString,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,

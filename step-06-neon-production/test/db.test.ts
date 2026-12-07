@@ -7,9 +7,9 @@ import { DatabaseUnavailableError, withDb } from "../src/db";
 // this run inside the step-06-test Neon branch. No mocks: these are real round trips.
 
 describe("withDb", () => {
-  it("connects with the DATABASE_URL binding and runs a query", async () => {
-    const rows = await withDb((db) => db.query<{ ok: number }>("SELECT 1 AS ok"));
-    expect(rows).toEqual([{ ok: 1 }]);
+  it("connects through the HYPERDRIVE binding, as the connector role, and runs a query", async () => {
+    const rows = await withDb((db) => db.query<{ ok: number; role: string }>("SELECT 1 AS ok, current_user AS role"));
+    expect(rows).toEqual([{ ok: 1, role: "stockroom_app" }]);
   });
 
   it("passes values as parameters, never as SQL text", async () => {
@@ -56,7 +56,7 @@ describe("withDb", () => {
 describe("the test database", () => {
   it("has every migration in db/migrations applied, unchanged", async () => {
     const { Client } = await import("pg");
-    const client = new Client({ connectionString: env.DATABASE_URL });
+    const client = new Client({ connectionString: env.TEST_OWNER_DATABASE_URL });
     // Every Client needs an error listener: in the Workers runtime the socket
     // can report its own close as an error, which crashes without one.
     client.on("error", () => {});
