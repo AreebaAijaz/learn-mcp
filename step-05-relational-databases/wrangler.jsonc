@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  // Today's date in UTC. Node.js compatibility is on by default from
+  // 2026-08-04, so no nodejs_compat flag is needed.
+  "compatibility_date": "2026-12-07",
+  "observability": { "enabled": true },
+  // Serve only the main workers.dev URL. Sign-in, token audience and
+  // discovery are all built from BETTER_AUTH_URL, so a preview URL
+  // (<version>-learn-mcp-step-05.<you>.workers.dev) would show pages that
+  // can't complete a sign-in. Said explicitly, so Wrangler stops defaulting it.
+  "workers_dev": true,
+  "preview_urls": false,
+  // Not secret: the public origin Better Auth builds its issuer and token
+  // audience from. .dev.vars overrides it with http://localhost:8787 locally.
+  // BETTER_AUTH_SECRET is a secret: `npx wrangler secret put BETTER_AUTH_SECRET`.
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-05.muhammadaijaz3333.workers.dev" },
+  // TEMPORARY: the notes store carried over from step 4, given its own
+  // namespace so step 5 never writes into step 4's notes while step 4 is graded.
+  // This step replaces the notes tools with sales data on Neon; when the NOTES
+  // binding goes, delete it with:
+  //   npx wrangler kv namespace delete --namespace-id db61dd8a047a44a1804db528434ccff4
+  // Created with: npx wrangler kv namespace create learn-mcp-step-05-notes
+  "kv_namespaces": [{ "binding": "NOTES", "id": "db61dd8a047a44a1804db528434ccff4" }],
+  // Better Auth's database: users, sessions, companies, members, OAuth clients
+  // and signing keys. Auth data only; business data goes to Neon from this step.
+  // Created with: npx wrangler d1 create learn-mcp-step-05-auth
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "database_id": "d4a9b848-dc8d-420a-9a1b-74ef0a70a7a8"
+    }
+  ]
+}
