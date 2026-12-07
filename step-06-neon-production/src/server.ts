@@ -3,7 +3,8 @@ import { McpServer } from "@modelcontextprotocol/server";
 // factory, and this import reads the same bindings without holding any data.
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { DatabaseUnavailableError, withDb } from "./db";
+import { createOrder, OrderInputError } from "./create-order";
+import { DatabaseUnavailableError, withDb, withTransaction } from "./db";
 import { ROLES, toRole, type Identity } from "./identity";
 import { InvalidCursorError, listOrders, SUMMARY_GROUP_NAMES, SUMMARY_GROUPS, summarizeSales } from "./orders";
 import { registerPrompts } from "./prompts";
@@ -20,8 +21,12 @@ import {
 } from "./sales";
 import { asData, markdownTable } from "./text";
 
-// Every tool here only reads, and none talks to the outside world.
+// Every tool but create_order only reads, and none talks to the outside world.
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+// create_order adds an order: it changes data (not read-only), but only adds,
+// never overwrites or deletes (not destructive), and calling it twice makes
+// two orders (not idempotent).
+const ADDS_DATA = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 
 /**
  * A recoverable tool error: isError tells the model the call failed, and the
@@ -208,6 +213,60 @@ const SummaryOutput = z.object({
     .describe("The whole range: orders, months, products and customers with sales, and total revenue."),
   groups: z.number().describe("How many months, products or customers had sales in the range."),
   other_revenue: Money.nullable().describe("Revenue of the products or customers not shown; null when all are shown."),
+});
+
+/** Today in UTC, YYYY-MM-DD: the default order date, and the latest one allowed. */
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+
+const CreateOrderInput = z
+  .object({
+    customer: z
+      .string()
+      .trim()
+      .min(1, { error: "customer must not be empty. Give the customer's exact name or email." })
+      .max(200, { error: "customer must be at most 200 characters." })
+      .describe("The customer's exact name or email, any case, e.g. \"Rawal Retail\" or \"orders@rawalretail.pk\". It must be an existing customer of this company."),
+    order_date: z.iso
+      .date({ error: "order_date must be a date like 2026-12-07." })
+      .optional()
+      .describe("The day of the order, as YYYY-MM-DD, not in the future. Leave it out for today (UTC)."),
+    items: z
+      .array(
+        z
+          .object({
+            product: z
+              .string()
+              .trim()
+              .min(1, { error: "Each item needs a product name." })
+              .max(200, { error: "A product name must be at most 200 characters." })
+              .describe("The product's exact name, any case, e.g. \"Sugar 1kg\". It must be in this company's catalog."),
+            quantity: z
+              .number({ error: "quantity must be a whole number from 1 to 10000." })
+              .int({ error: "quantity must be a whole number from 1 to 10000." })
+              .min(1, { error: "quantity must be at least 1." })
+              .max(10_000, { error: "quantity must be at most 10000." })
+              .describe("How many units, 1 to 10000."),
+          })
+          .strict(),
+      )
+      .min(1, { error: "items must list at least one product." })
+      .max(50, { error: "items can list at most 50 products. Split a bigger order into several." })
+      .refine((items) => new Set(items.map((i) => i.product.toLowerCase())).size === items.length, {
+        error: "items lists the same product twice. Put each product on one line with its total quantity.",
+      })
+      .describe("The products and quantities, one line per product. Prices are NOT given: each line gets the product's current list price."),
+  })
+  .strict();
+
+const CreateOrderOutput = z.object({
+  order_id: z.string().describe("The new order's number, e.g. SO-10368."),
+  order_date: z.string().describe("YYYY-MM-DD."),
+  customer: z.string(),
+  city: z.string(),
+  lines: z
+    .array(z.object({ product: z.string(), quantity: z.number(), unit_price: Money, line_total: Money }))
+    .describe("The saved lines, each at the product's list price when the order was made."),
+  total: Money,
 });
 
 /** list_company_members returns at most this many people. */
@@ -413,6 +472,45 @@ export function createServer({ identity }: ServerOptions): McpServer {
         content: [{ type: "text", text }],
         structuredContent: { group_by, title, from: from ?? null, to: to ?? null, rows, totals, groups, other_revenue: otherRevenue },
       };
+    },
+  );
+
+  server.registerTool(
+    "create_order",
+    {
+      title: "Create a sales order",
+      description:
+        "Record a new sales order for the signed-in user's company: an existing customer (by exact name or email), the order date (today if left out) and one line per product with a quantity. Each line is priced at the product's current list price, the order gets the company's next order number, and it is saved whole or not at all. Use this when the user asks to record, place, add or enter an order. Check the customer and product names first if unsure (get_sales_summary with group_by \"customer\" or \"product\" lists them). Every call creates a new order, so don't call it twice for the same order; if a call fails, nothing was saved and it is safe to retry. Amounts are Pakistani rupees.",
+      inputSchema: CreateOrderInput,
+      outputSchema: CreateOrderOutput,
+      annotations: ADDS_DATA,
+    },
+    async ({ customer, order_date, items }) => {
+      const orderDate = order_date ?? todayUtc();
+      if (orderDate > todayUtc()) {
+        return toolError(`order_date (${orderDate}) is in the future. Use today (${todayUtc()}) or an earlier day, or leave it out.`);
+      }
+      // The orders table refuses earlier dates (a CHECK constraint); say so
+      // plainly here instead of returning a database error.
+      if (orderDate < "2000-01-01") {
+        return toolError(`order_date (${orderDate}) is before 2000-01-01, the earliest date an order may have.`);
+      }
+      // Any member of the company may record an order. The role was re-read
+      // from the membership table for THIS request (identity.ts), so a person
+      // removed from the company can't call this at all.
+      let order;
+      try {
+        // The company and the user come from the verified token, never from
+        // the input: the schema has no field for either, and refuses extras.
+        order = await withTransaction((db) => createOrder(db, orgId, identity.userId, { customer, orderDate, items }));
+      } catch (err) {
+        if (err instanceof OrderInputError) return toolError(err.message);
+        return databaseError(err);
+      }
+      const text = asData(
+        `Created order ${order.order_id} for ${order.customer} (${order.city}) on ${order.order_date}, total PKR ${order.total}:\n\n${markdownTable(order.lines)}`,
+      );
+      return { content: [{ type: "text", text }], structuredContent: order };
     },
   );
 

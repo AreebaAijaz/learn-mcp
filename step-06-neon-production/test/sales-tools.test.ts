@@ -26,6 +26,7 @@ describe("tools/list", () => {
     expect(Object.keys(tools).sort()).toEqual([
       "answer_business_question",
       "compare_designs",
+      "create_order",
       "describe_schema",
       "get_sales_summary",
       "list_company_members",
@@ -34,15 +35,17 @@ describe("tools/list", () => {
     ]);
   });
 
-  it("marks every tool read-only and not destructive", () => {
+  it("marks every tool but create_order read-only, and no tool destructive", () => {
     for (const tool of Object.values(tools)) {
-      expect(tool.annotations.readOnlyHint, tool.name).toBe(true);
+      expect(tool.annotations.readOnlyHint, tool.name).toBe(tool.name !== "create_order");
       expect(tool.annotations.destructiveHint, tool.name).toBe(false);
     }
+    // create_order adds a new order on every call, so it is not idempotent.
+    expect(tools.create_order.annotations.idempotentHint).toBe(false);
   });
 
   it("offers no input that could carry SQL or a company, and refuses extra fields", () => {
-    for (const name of ["describe_schema", "answer_business_question", "compare_designs", "list_orders", "get_sales_summary"]) {
+    for (const name of ["describe_schema", "answer_business_question", "compare_designs", "list_orders", "get_sales_summary", "create_order"]) {
       const schema = tools[name].inputSchema;
       expect(schema.additionalProperties, name).toBe(false);
       const fields = Object.keys(schema.properties ?? {});

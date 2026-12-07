@@ -102,6 +102,34 @@ export async function withDb<T>(
   }
 }
 
+/**
+ * Runs `fn` inside ONE transaction on one connection: every statement it runs
+ * is saved together at COMMIT, or none is, if anything throws (ROLLBACK). Use
+ * it whenever a tool writes more than one row, so a failure halfway can never
+ * leave half an order behind. Later in this step it also sets the company for
+ * row-level security, and becomes forTenant.
+ */
+export async function withTransaction<T>(
+  fn: (db: Db) => Promise<T>,
+  connectionString: string = env.HYPERDRIVE.connectionString,
+): Promise<T> {
+  return withDb(async (db) => {
+    await db.query("BEGIN");
+    let result: T;
+    try {
+      result = await fn(db);
+    } catch (err) {
+      // Undo everything fn did. If the rollback itself fails (the connection
+      // broke), Postgres throws the transaction away anyway, so the first
+      // error is the one worth reporting.
+      await db.query("ROLLBACK").catch(() => {});
+      throw err;
+    }
+    await db.query("COMMIT");
+    return result;
+  }, connectionString);
+}
+
 /** A short, safe label for an error: its code (ECONNREFUSED, 28P01, ...) or its type. */
 function errorCode(err: unknown): string {
   if (err && typeof err === "object" && "code" in err && typeof err.code === "string") return err.code;

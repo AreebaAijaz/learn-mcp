@@ -1,26 +1,14 @@
-import { env } from "cloudflare:workers";
-import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { withDb } from "../src/db";
+import { asOwner } from "./helpers/owner";
 
-// The Worker's database role, stockroom_app (db/migrations/0005), checked two
-// ways: from the catalog, as the owner, and by trying forbidden things, as the
-// role itself through the HYPERDRIVE binding. If a later change gives the role
-// BYPASSRLS, a write right or the right to change the schema, this file fails.
+// The Worker's database role, stockroom_app (db/migrations/0005 and 0006),
+// checked two ways: from the catalog, as the owner, and by trying forbidden
+// things, as the role itself through the HYPERDRIVE binding. If a later change
+// gives the role BYPASSRLS, a write right it doesn't need or the right to
+// change the schema, this file fails.
 
 const ROLE = "stockroom_app";
-
-/** Runs one query as the OWNER role (fixtures and catalog reads only). */
-async function asOwner<R extends Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<R[]> {
-  const client = new Client({ connectionString: env.TEST_OWNER_DATABASE_URL });
-  client.on("error", () => {});
-  await client.connect();
-  try {
-    return (await client.query<R>(sql, params)).rows;
-  } finally {
-    await client.end();
-  }
-}
 
 /** The SQLSTATE a statement fails with when run as the connector role. */
 async function codeAsConnector(sql: string): Promise<string | undefined> {
@@ -69,7 +57,8 @@ describe("the connector role, from the catalog", () => {
     expect(rows).toEqual([]);
   });
 
-  it("may read the business tables, and may not insert, update, delete or truncate them", async () => {
+  it("has exactly the rights its tools need: read everything, add orders, count order numbers", async () => {
+    const tables = [...BUSINESS_TABLES, "public.order_counters"];
     const rows = await asOwner<{ t: string; s: boolean; i: boolean; u: boolean; d: boolean; tr: boolean }>(
       `SELECT t,
               has_table_privilege($1, t, 'SELECT')   AS s,
@@ -78,9 +67,19 @@ describe("the connector role, from the catalog", () => {
               has_table_privilege($1, t, 'DELETE')   AS d,
               has_table_privilege($1, t, 'TRUNCATE') AS tr
          FROM unnest($2::text[]) AS t`,
-      [ROLE, BUSINESS_TABLES],
+      [ROLE, tables],
     );
-    expect(rows).toEqual(BUSINESS_TABLES.map((t) => ({ t, s: true, i: false, u: false, d: false, tr: false })));
+    // create_order (0006) may INSERT orders and their lines, and keep its
+    // company's counter. Nothing may be updated, deleted or truncated anywhere
+    // else, and no other table may be written at all.
+    const writes: Record<string, { i: boolean; u: boolean }> = {
+      "public.orders": { i: true, u: false },
+      "public.order_items": { i: true, u: false },
+      "public.order_counters": { i: true, u: true },
+    };
+    expect(rows).toEqual(
+      tables.map((t) => ({ t, s: true, i: writes[t]?.i ?? false, u: writes[t]?.u ?? false, d: false, tr: false })),
+    );
   });
 
   it("can't create anything in either schema, or read the migrations table", async () => {
