@@ -1,19 +1,21 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { withDb } from "../src/db";
+import { forTenant } from "../src/db";
 
 // 0001_flat_sales, as applied to this run's test database by the real runner.
 // These pin down the facts db/anomalies.sql and the normalization walkthrough
 // rely on, so a later edit to the data can't quietly remove a planted problem.
 
 type Count = { n: number };
-const one = async (sql: string): Promise<number> => (await withDb((db) => db.query<Count>(sql)))[0]!.n;
+/** Reads as the Worker does: the connector role, with the demo company set for row-level security. */
+const asDemo = <T>(fn: Parameters<typeof forTenant<T>>[1]) => forTenant({ orgId: "org_demo" }, fn, { readOnly: true });
+const one =async (sql: string): Promise<number> => (await asDemo((db) => db.query<Count>(sql)))[0]!.n;
 
 describe("staging.flat_sales", () => {
   // Other test files add companies of their own, so every query here reads
   // the demo company only.
   it("holds a year of order lines for the demo company", async () => {
-    const [stats] = await withDb((db) =>
+    const [stats] = await asDemo((db) =>
       db.query<{ lines: number; orders: number; first: string; last: string }>(`
         SELECT count(*)::int AS lines, count(DISTINCT order_id)::int AS orders,
                min(order_date)::text AS first, max(order_date)::text AS last
@@ -36,7 +38,7 @@ describe("staging.flat_sales", () => {
   });
 
   it("already shows an update anomaly: Indus Grocers has two cities", async () => {
-    const rows = await withDb((db) =>
+    const rows = await asDemo((db) =>
       db.query<{ customer_name: string; cities: string }>(`
         SELECT customer_name, string_agg(DISTINCT customer_city, ' / ' ORDER BY customer_city) AS cities
           FROM staging.flat_sales WHERE org_id = 'org_demo' GROUP BY customer_name
@@ -56,19 +58,20 @@ describe("staging.flat_sales", () => {
     // As the OWNER role: this checks the table's NOT NULL constraint, and the
     // server's role may not write to staging.flat_sales at all.
     await expect(
-      withDb(
+      forTenant(
+        { orgId: "org_demo" },
         (db) =>
           db.query(
             `INSERT INTO staging.flat_sales (row_no, org_id, product_name, product_category, unit_price)
              VALUES (100000, 'org_demo', 'Green Tea 25 bags', 'Beverages', 360.00)`,
           ),
-        env.TEST_OWNER_DATABASE_URL,
+        { connectionString: env.TEST_OWNER_DATABASE_URL },
       ),
     ).rejects.toThrow(/null value in column "order_id"/);
   });
 
   it("shows the oil price rise: old lines keep the old price", async () => {
-    const prices = await withDb((db) =>
+    const prices = await asDemo((db) =>
       db.query<{ unit_price: string }>(
         "SELECT DISTINCT unit_price FROM staging.flat_sales WHERE org_id = 'org_demo' AND product_name = 'Cooking Oil 3L' ORDER BY 1",
       ),

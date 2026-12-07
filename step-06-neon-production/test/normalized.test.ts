@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { Client } from "pg";
 import { describe, expect, it } from "vitest";
 import { copyDemoCompany, DEMO_ORG } from "../scripts/seed-core";
-import { withDb } from "../src/db";
+import { forTenant } from "../src/db";
 
 // The 3NF tables made by 0002 to 0004, on this run's test database. Changes
 // run inside BEGIN ... ROLLBACK on one connection, so no test sees another's
@@ -25,7 +25,9 @@ async function inRollback<T>(fn: (client: Client) => Promise<T>): Promise<T> {
   }
 }
 
-const q = <R extends Row>(sql: string, params: unknown[] = []) => withDb((db) => db.query<R>(sql, params));
+// Reads as the Worker does: the connector role, with the demo company set for row-level security.
+const q = <R extends Row>(sql: string, params: unknown[] = []) =>
+  forTenant({ orgId: DEMO_ORG }, (db) => db.query<R>(sql, params), { readOnly: true });
 
 describe("the normalized tables", () => {
   it("hold every customer, category, product, order and order line once", async () => {

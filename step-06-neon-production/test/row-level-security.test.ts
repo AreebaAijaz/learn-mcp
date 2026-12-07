@@ -1,0 +1,206 @@
+import { env } from "cloudflare:workers";
+import { Client } from "pg";
+import { describe, expect, it } from "vitest";
+import { asOwner } from "./helpers/owner";
+
+// Row-level security (db/migrations/0007) and the gaps it leaves (book lesson
+// 19.10), checked from Postgres's own catalog, plus the two things it can't
+// stop by itself: a transaction with no company set, and TRUNCATE.
+
+/** Every table in the business schemas that holds company rows: all with an org_id column. */
+async function companyTables(): Promise<string[]> {
+  const rows = await asOwner<{ t: string }>(
+    `SELECT c.table_schema || '.' || c.table_name AS t
+       FROM information_schema.columns c
+       JOIN information_schema.tables tb USING (table_schema, table_name)
+      WHERE c.column_name = 'org_id' AND tb.table_type = 'BASE TABLE'
+        AND c.table_schema IN ('public', 'staging')
+      ORDER BY 1`,
+  );
+  return rows.map((r) => r.t);
+}
+
+const EXPECTED_TABLES = [
+  "public.categories",
+  "public.customers",
+  "public.order_counters",
+  "public.order_items",
+  "public.orders",
+  "public.products",
+  "staging.flat_sales",
+];
+
+const TENANT_EXPR = "(org_id = current_setting('app.tenant_id'::text, true))";
+
+/** A raw connection as the connector role through Hyperdrive, with NO company set. */
+async function connectorWithoutCompany<T>(fn: (c: Client) => Promise<T>): Promise<T> {
+  const client = new Client({ connectionString: env.HYPERDRIVE.connectionString });
+  client.on("error", () => {});
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+describe("row-level security, from the catalog", () => {
+  it("covers every table that holds company rows, including any added later", async () => {
+    // A new table with an org_id joins this list by itself, so the checks
+    // below fail until a migration gives it the same protection.
+    expect(await companyTables()).toEqual(EXPECTED_TABLES);
+  });
+
+  it("is enabled AND forced on every one of them", async () => {
+    const rows = await asOwner<{ t: string; enabled: boolean; forced: boolean }>(
+      `SELECT t, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced
+         FROM unnest($1::text[]) AS t JOIN pg_class c ON c.oid = t::regclass ORDER BY t`,
+      [await companyTables()],
+    );
+    expect(rows).toEqual(EXPECTED_TABLES.map((t) => ({ t, enabled: true, forced: true })));
+  });
+
+  it("has exactly one policy per table, for every role, with the company check in USING and WITH CHECK", async () => {
+    const rows = await asOwner<{ t: string; policy: string; permissive: string; roles: string[]; cmd: string; using: string; check: string }>(
+      `SELECT p.schemaname || '.' || p.tablename AS t, p.policyname AS policy, p.permissive,
+              p.roles::text[] AS roles, p.cmd, p.qual AS using, p.with_check AS check
+         FROM pg_policies p
+        WHERE p.schemaname IN ('public', 'staging')
+        ORDER BY 1, 2`,
+    );
+    // A policy whose WITH CHECK is `true` would let a company write rows for
+    // another; a second, permissive policy would widen the first (permissive
+    // policies are OR-ed together). Both fail here.
+    expect(rows).toEqual(
+      EXPECTED_TABLES.map((t) => ({
+        t,
+        policy: "tenant_isolation",
+        permissive: "PERMISSIVE",
+        roles: ["public"],
+        cmd: "ALL",
+        using: TENANT_EXPR,
+        check: TENANT_EXPR,
+      })),
+    );
+  });
+});
+
+describe("TRUNCATE, which row-level security does not stop", () => {
+  it("is granted to no role on any company table: not the owner, not stockroom_app", async () => {
+    const rows = await asOwner<{ t: string; owner: boolean; connector: boolean; anyone: string[] }>(
+      `SELECT t,
+              has_table_privilege(current_user, t, 'TRUNCATE')   AS owner,
+              has_table_privilege('stockroom_app', t, 'TRUNCATE') AS connector,
+              coalesce((SELECT array_agg(g ORDER BY g)
+                          FROM (SELECT DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE r.rolname::text END AS g
+                                  FROM pg_class c
+                                  CROSS JOIN LATERAL aclexplode(c.relacl) AS a
+                                  LEFT JOIN pg_roles r ON r.oid = a.grantee
+                                 WHERE c.oid = t::regclass AND a.privilege_type = 'TRUNCATE') AS grantees), '{}') AS anyone
+         FROM unnest($1::text[]) AS t ORDER BY t`,
+      [await companyTables()],
+    );
+    expect(rows).toEqual(EXPECTED_TABLES.map((t) => ({ t, owner: false, connector: false, anyone: [] })));
+  });
+
+  it("is refused for real to the owner role (tried inside a transaction that is rolled back)", async () => {
+    const client = new Client({ connectionString: env.TEST_OWNER_DATABASE_URL });
+    client.on("error", () => {});
+    await client.connect();
+    try {
+      for (const t of EXPECTED_TABLES) {
+        // If TRUNCATE were allowed, the ROLLBACK below would undo it, so the
+        // shared test data is safe either way.
+        await client.query("BEGIN");
+        const error = await client.query(`TRUNCATE ${t} CASCADE`).catch((e: unknown) => e);
+        await client.query("ROLLBACK");
+        expect((error as { code?: string } | undefined)?.code, t).toBe("42501");
+      }
+    } finally {
+      await client.end();
+    }
+  });
+
+  it("is refused for real to stockroom_app", async () => {
+    await connectorWithoutCompany(async (c) => {
+      for (const t of EXPECTED_TABLES) {
+        const error = await c.query(`TRUNCATE ${t}`).catch((e: unknown) => e);
+        expect((error as { code?: string } | undefined)?.code, t).toBe("42501");
+      }
+    });
+  });
+});
+
+describe("failing closed", () => {
+  it("shows a connection with no company set no rows at all", async () => {
+    await connectorWithoutCompany(async (c) => {
+      for (const t of EXPECTED_TABLES) {
+        const { rows } = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${t}`);
+        expect(rows[0]!.n, t).toBe(0);
+      }
+    });
+  });
+
+  it("refuses a write with no company set", async () => {
+    await connectorWithoutCompany(async (c) => {
+      const error = await c
+        .query("INSERT INTO order_counters (org_id, last_number) VALUES ('org_demo', 1)")
+        .catch((e: unknown) => e);
+      expect(String((error as Error).message)).toMatch(/row-level security/);
+    });
+  });
+
+  it("forgets the company when its transaction ends, so a reused connection carries nothing over", async () => {
+    await connectorWithoutCompany(async (c) => {
+      await c.query("BEGIN");
+      await c.query("SELECT set_config('app.tenant_id', 'org_demo', true)");
+      const inside = await c.query<{ n: number }>("SELECT count(*)::int AS n FROM orders");
+      await c.query("COMMIT");
+      // Same connection, next transaction: what Hyperdrive's next request would get.
+      const after = await c.query<{ n: number; tenant: string | null }>(
+        "SELECT count(*)::int AS n, nullif(current_setting('app.tenant_id', true), '') AS tenant FROM orders",
+      );
+      expect(inside.rows[0]!.n).toBe(367);
+      expect(after.rows[0]).toEqual({ n: 0, tenant: null });
+    });
+  });
+});
+
+describe("other ways round row-level security (lesson 19.10)", () => {
+  it("has no SECURITY DEFINER function in the business schemas", async () => {
+    // A SECURITY DEFINER function runs as its owner, who bypasses the policies.
+    const rows = await asOwner<{ f: string }>(
+      `SELECT n.nspname || '.' || p.proname AS f
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE p.prosecdef AND n.nspname IN ('public', 'staging')`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("lets stockroom_app run no SECURITY DEFINER function anywhere outside the system schemas", async () => {
+    const rows = await asOwner<{ f: string }>(
+      `SELECT n.nspname || '.' || p.proname AS f
+         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE p.prosecdef
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT LIKE 'pg\\_%'
+          AND has_function_privilege('stockroom_app', p.oid, 'EXECUTE')`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it("has no view that runs as its owner, and no materialized view, that stockroom_app can read", async () => {
+    // A view without security_invoker reads its tables as the view's owner,
+    // and a materialized view is a copy of rows with no policies at all.
+    const rows = await asOwner<{ v: string; kind: string }>(
+      `SELECT n.nspname || '.' || c.relname AS v, c.relkind::text AS kind
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relkind IN ('v', 'm')
+          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+          AND n.nspname NOT LIKE 'pg\\_%'
+          AND has_table_privilege('stockroom_app', c.oid, 'SELECT')
+          AND (c.relkind = 'm' OR NOT coalesce('security_invoker=true' = ANY (c.reloptions), false))`,
+    );
+    expect(rows).toEqual([]);
+  });
+});

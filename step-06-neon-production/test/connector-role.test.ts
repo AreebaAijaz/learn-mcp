@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withDb } from "../src/db";
+import { forTenant } from "../src/db";
 import { asOwner } from "./helpers/owner";
 
 // The Worker's database role, stockroom_app (db/migrations/0005 and 0006),
@@ -12,7 +12,7 @@ const ROLE = "stockroom_app";
 
 /** The SQLSTATE a statement fails with when run as the connector role. */
 async function codeAsConnector(sql: string): Promise<string | undefined> {
-  const error = await withDb((db) => db.query(sql)).catch((e: unknown) => e);
+  const error = await forTenant({ orgId: "org_demo" }, (db) => db.query(sql)).catch((e: unknown) => e);
   return (error as { code?: string } | undefined)?.code;
 }
 
@@ -118,7 +118,7 @@ describe("the connector role, trying for real through Hyperdrive", () => {
   });
 
   it("can still read the demo company's sales", async () => {
-    const [row] = await withDb((db) =>
+    const [row] = await forTenant({ orgId: "org_demo" }, (db) =>
       db.query<{ n: number }>("SELECT count(*)::int AS n FROM public.orders WHERE org_id = 'org_demo'"),
     );
     expect(row?.n).toBe(367);

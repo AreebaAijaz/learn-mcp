@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/server";
-import { withDb } from "./db";
+import { forTenant, type TenantContext } from "./db";
 import { describeSchema, schemaMarkdown } from "./sales";
 
 // Resources are the second MCP primitive. A tool is chosen by the MODEL; a
@@ -10,7 +10,12 @@ import { describeSchema, schemaMarkdown } from "./sales";
 
 export const SCHEMA_URI = "schema://sales";
 
-export function registerResources(server: McpServer): void {
+/**
+ * `tenant` is the request's verified company. The schema reads only Postgres's
+ * catalog, never company rows, but it still goes through forTenant like every
+ * other query, so there is exactly one way into the database.
+ */
+export function registerResources(server: McpServer, tenant: TenantContext): void {
   server.registerResource(
     "sales_schema",
     SCHEMA_URI,
@@ -25,7 +30,7 @@ export function registerResources(server: McpServer): void {
       cacheHint: { ttlMs: 60_000, cacheScope: "public" },
     },
     async (uri) => {
-      const text = schemaMarkdown(await withDb((db) => describeSchema(db)));
+      const text = schemaMarkdown(await forTenant(tenant, (db) => describeSchema(db), { readOnly: true }));
       return { contents: [{ uri: uri.href, mimeType: "text/markdown", text }] };
     },
   );

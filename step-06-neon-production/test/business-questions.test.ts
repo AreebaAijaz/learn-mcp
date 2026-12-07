@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withDb } from "../src/db";
+import { forTenant } from "../src/db";
 import { answerQuestion, QUESTION_NAMES, type QuestionName, type QuestionOptions, type Row } from "../src/sales";
 
 // Each of the ten questions, run on the demo company's data as the migrations
@@ -9,7 +9,7 @@ import { answerQuestion, QUESTION_NAMES, type QuestionName, type QuestionOptions
 // categories and weekdays all add up to the same year.
 
 const ask = (question: QuestionName, options: Partial<QuestionOptions> = {}, orgId = "org_demo"): Promise<Row[]> =>
-  withDb((db) => answerQuestion(db, orgId, question, { limit: 10, ...options }));
+  forTenant({ orgId }, (db) => answerQuestion(db, orgId, question, { limit: 10, ...options }), { readOnly: true });
 
 const YEAR_REVENUE = "4329305.00";
 const YEAR_ORDERS = 367;

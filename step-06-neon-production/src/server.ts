@@ -4,7 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { createOrder, OrderInputError } from "./create-order";
-import { DatabaseUnavailableError, withDb, withTransaction } from "./db";
+import { DatabaseUnavailableError, forTenant } from "./db";
 import { ROLES, toRole, type Identity } from "./identity";
 import { InvalidCursorError, listOrders, SUMMARY_GROUP_NAMES, SUMMARY_GROUPS, summarizeSales } from "./orders";
 import { registerPrompts } from "./prompts";
@@ -27,6 +27,11 @@ const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: 
 // never overwrites or deletes (not destructive), and calling it twice makes
 // two orders (not idempotent).
 const ADDS_DATA = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+
+// Every database call below goes through forTenant(identity, ...): one
+// transaction with the company from the verified token set for row-level
+// security. Tools that only read also ask for a READ ONLY transaction.
+const READ_TX = { readOnly: true } as const;
 
 /**
  * A recoverable tool error: isError tells the model the call failed, and the
@@ -358,7 +363,7 @@ export function createServer({ identity }: ServerOptions): McpServer {
     },
     async () => {
       try {
-        const tables = await withDb((db) => describeSchema(db));
+        const tables = await forTenant(identity, (db) => describeSchema(db), READ_TX);
         return { content: [{ type: "text", text: schemaMarkdown(tables) }], structuredContent: { tables } };
       } catch (err) {
         return databaseError(err);
@@ -382,7 +387,7 @@ export function createServer({ identity }: ServerOptions): McpServer {
       }
       let rows;
       try {
-        rows = await withDb((db) => answerQuestion(db, orgId, question, { from, to, limit }));
+        rows = await forTenant(identity, (db) => answerQuestion(db, orgId, question, { from, to, limit }), READ_TX);
       } catch (err) {
         return databaseError(err);
       }
@@ -416,7 +421,7 @@ export function createServer({ identity }: ServerOptions): McpServer {
       }
       let page;
       try {
-        page = await withDb((db) => listOrders(db, orgId, { from, to, customer, product }, { limit, cursor }));
+        page = await forTenant(identity, (db) => listOrders(db, orgId, { from, to, customer, product }, { limit, cursor }), READ_TX);
       } catch (err) {
         if (err instanceof InvalidCursorError) return toolError(err.message);
         return databaseError(err);
@@ -452,7 +457,7 @@ export function createServer({ identity }: ServerOptions): McpServer {
       }
       let summary;
       try {
-        summary = await withDb((db) => summarizeSales(db, orgId, group_by, { from, to, limit }));
+        summary = await forTenant(identity, (db) => summarizeSales(db, orgId, group_by, { from, to, limit }), READ_TX);
       } catch (err) {
         return databaseError(err);
       }
@@ -502,7 +507,7 @@ export function createServer({ identity }: ServerOptions): McpServer {
       try {
         // The company and the user come from the verified token, never from
         // the input: the schema has no field for either, and refuses extras.
-        order = await withTransaction((db) => createOrder(db, orgId, identity.userId, { customer, orderDate, items }));
+        order = await forTenant(identity, (db) => createOrder(db, orgId, identity.userId, { customer, orderDate, items }));
       } catch (err) {
         if (err instanceof OrderInputError) return toolError(err.message);
         return databaseError(err);
@@ -527,7 +532,7 @@ export function createServer({ identity }: ServerOptions): McpServer {
     async ({ comparison }) => {
       let result;
       try {
-        result = await withDb((db) => compareDesigns(db, orgId, comparison));
+        result = await forTenant(identity, (db) => compareDesigns(db, orgId, comparison), READ_TX);
       } catch (err) {
         return databaseError(err);
       }
@@ -599,7 +604,7 @@ export function createServer({ identity }: ServerOptions): McpServer {
     },
   );
 
-  registerResources(server);
+  registerResources(server, identity);
   registerPrompts(server);
 
   return server;

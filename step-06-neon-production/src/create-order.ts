@@ -2,7 +2,7 @@ import type { Db } from "./db";
 import { MONEY } from "./sales";
 
 // create_order: one order and its lines, written in ONE transaction (the
-// caller runs this inside withTransaction), so it is saved whole or not at all.
+// caller runs this inside forTenant), so it is saved whole or not at all.
 //
 // The model names the customer and the products, as a person would; it never
 // sends IDs, prices, an order number, a company or a user. Those come from

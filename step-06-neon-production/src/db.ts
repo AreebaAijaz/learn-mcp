@@ -8,12 +8,12 @@ import pg, { Client, type QueryResultRow } from "pg";
 // themselves; this guards any query that forgets.
 pg.types.setTypeParser(pg.types.builtins.DATE, (value: string) => value);
 
-// The ONLY file in the Worker that imports the Postgres driver. Tools get a
-// small Db object from withDb() and never see pg, a Client or a connection
-// string. The connection string comes from the Hyperdrive binding and connects
-// as the least-privilege role stockroom_app (db/migrations/0005). Later in this
-// step withDb grows into forTenant (a transaction with the company set for
-// row-level security).
+// The ONLY file in the Worker that imports the Postgres driver, and it exports
+// ONE way to reach the database: forTenant(). Tools get a small Db object from
+// it and never see pg, a Client, a connection string or a transaction. The
+// connection comes from the Hyperdrive binding and signs in as the
+// least-privilege role stockroom_app (db/migrations/0005), which row-level
+// security applies to (0007).
 
 /** What a tool may do with the database: run one parameterized query. */
 export interface Db {
@@ -24,6 +24,11 @@ export interface Db {
    * `text` can.
    */
   query<R extends QueryResultRow>(text: string, params?: readonly unknown[]): Promise<R[]>;
+}
+
+/** Whose data a piece of work may touch: the company from the verified token. */
+export interface TenantContext {
+  orgId: string;
 }
 
 /**
@@ -44,22 +49,75 @@ export class DatabaseUnavailableError extends Error {
 const CONNECT_TIMEOUT_MS = 10_000;
 const QUERY_TIMEOUT_MS = 10_000;
 
+/** Better Auth organization IDs: letters, digits, '-' and '_'. */
+const ORG_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+export interface ForTenantOptions {
+  /**
+   * BEGIN READ ONLY: Postgres refuses any write in the transaction. Every
+   * tool that only reads uses it, as one more guard behind its role's rights.
+   */
+  readOnly?: boolean;
+  /** Tests only: another database to connect to. The Worker always uses Hyperdrive. */
+  connectionString?: string;
+}
+
+/**
+ * Runs `fn` for ONE company, inside ONE transaction on one connection:
+ *
+ *   BEGIN [READ ONLY]
+ *   SELECT set_config('app.tenant_id', <ctx.orgId>, true)   -- the company, for row-level security
+ *   ... fn's queries ...
+ *   COMMIT                                                  -- or ROLLBACK if anything threw
+ *
+ * Row-level security (0007) then shows and accepts only that company's rows,
+ * whatever a query's WHERE clause says. The company is a $1 PARAMETER, never
+ * pasted into SQL, and comes only from the verified token: callers pass the
+ * request's identity, never a tool argument.
+ *
+ * The final `true` of set_config makes the setting LOCAL to this transaction:
+ * it is gone at COMMIT or ROLLBACK, so when Hyperdrive lends this connection
+ * to the next request, no company is set (lesson 19.9). Writes are all-or-
+ * nothing: a failure halfway rolls back everything fn did.
+ */
+export async function forTenant<T>(
+  ctx: TenantContext,
+  fn: (db: Db) => Promise<T>,
+  options: ForTenantOptions = {},
+): Promise<T> {
+  // Refuse before connecting: a missing or odd company is a bug in the caller,
+  // and row-level security would only answer it with "no rows".
+  if (!ORG_ID.test(ctx.orgId)) throw new Error("forTenant needs the verified company ID.");
+
+  return withConnection(async (db) => {
+    await db.query(options.readOnly ? "BEGIN READ ONLY" : "BEGIN");
+    let result: T;
+    try {
+      await db.query("SELECT set_config('app.tenant_id', $1, true)", [ctx.orgId]);
+      result = await fn(db);
+    } catch (err) {
+      // Undo everything fn did. If the rollback itself fails (the connection
+      // broke), Postgres throws the transaction away anyway, so the first
+      // error is the one worth reporting.
+      await db.query("ROLLBACK").catch(() => {});
+      throw err;
+    }
+    await db.query("COMMIT");
+    return result;
+  }, options.connectionString ?? env.HYPERDRIVE.connectionString);
+}
+
 /**
  * Opens a connection for this one piece of work, runs `fn`, and always closes
- * the connection again.
+ * the connection again. Not exported: every query goes through forTenant.
  *
  * Why a new Client every time, and never one at module level: a Worker must
  * not keep anything between requests (book lesson 17.4), and a socket opened
  * during one request can't be used by another. Hyperdrive keeps the real
  * connections to Neon open in its pool, so opening and closing this one is
  * cheap: Cloudflare's guide says to make a new Client per request.
- *
- * `connectionString` defaults to the Hyperdrive binding's; tests pass their own.
  */
-export async function withDb<T>(
-  fn: (db: Db) => Promise<T>,
-  connectionString: string = env.HYPERDRIVE.connectionString,
-): Promise<T> {
+async function withConnection<T>(fn: (db: Db) => Promise<T>, connectionString: string): Promise<T> {
   const client = new Client({
     connectionString,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
@@ -100,34 +158,6 @@ export async function withDb<T>(
       console.error("postgres client end failed", { code: errorCode(err) });
     });
   }
-}
-
-/**
- * Runs `fn` inside ONE transaction on one connection: every statement it runs
- * is saved together at COMMIT, or none is, if anything throws (ROLLBACK). Use
- * it whenever a tool writes more than one row, so a failure halfway can never
- * leave half an order behind. Later in this step it also sets the company for
- * row-level security, and becomes forTenant.
- */
-export async function withTransaction<T>(
-  fn: (db: Db) => Promise<T>,
-  connectionString: string = env.HYPERDRIVE.connectionString,
-): Promise<T> {
-  return withDb(async (db) => {
-    await db.query("BEGIN");
-    let result: T;
-    try {
-      result = await fn(db);
-    } catch (err) {
-      // Undo everything fn did. If the rollback itself fails (the connection
-      // broke), Postgres throws the transaction away anyway, so the first
-      // error is the one worth reporting.
-      await db.query("ROLLBACK").catch(() => {});
-      throw err;
-    }
-    await db.query("COMMIT");
-    return result;
-  }, connectionString);
 }
 
 /** A short, safe label for an error: its code (ECONNREFUSED, 28P01, ...) or its type. */

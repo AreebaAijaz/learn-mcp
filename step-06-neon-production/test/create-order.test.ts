@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { withTransaction } from "../src/db";
+import { forTenant } from "../src/db";
 import { callTool, errorText, rpc, seedCompany } from "./helpers/mcp";
 import { connectNewUser, type Connection } from "./helpers/oauth";
 import { asOwner } from "./helpers/owner";
@@ -207,7 +207,7 @@ describe("create_order", () => {
   });
 });
 
-describe("withTransaction", () => {
+describe("forTenant, for a write", () => {
   it("rolls back every statement when the work fails partway, so no order is left without its lines", async () => {
     const before = await orderState(writer.orgId);
     const [customer] = await asOwner<{ id: string }>(
@@ -217,7 +217,7 @@ describe("withTransaction", () => {
     // As the connector role, through Hyperdrive: write an order header, then fail
     // before its lines. The header must not survive.
     await expect(
-      withTransaction(async (db) => {
+      forTenant(writer, async (db) => {
         await db.query(
           "INSERT INTO orders (org_id, order_id, customer_id, order_date, created_by) VALUES ($1, 'SO-99999999', $2::bigint, DATE '2026-12-01', $3)",
           [writer.orgId, customer!.id, writer.userId],
