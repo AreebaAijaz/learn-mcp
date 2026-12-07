@@ -1,6 +1,6 @@
 # Step 05 notes
 
-Live `/mcp` URL: _(add it after you deploy)_
+Live `/mcp` URL: https://learn-mcp-step-05.muhammadaijaz3333.workers.dev/mcp
 
 ## Normalizing the sales spreadsheet: 1NF, 2NF and 3NF
 
@@ -189,3 +189,10 @@ Safety checks before anything is created or dropped (`test/postgres-config.ts` a
 - The hostname must not mention `step-05` (other than `step-05-test`), `dev`, `main` or `prod`.
 - The branch's own database must have no tables (the empty-database guard).
 - The tests switch the URL to Neon's direct endpoint (no `-pooler`), because the runner's lock and transactions need one real session.
+
+
+## Reflection
+
+- What I learned: normalizing a flat spreadsheet into 1NF, 2NF and 3NF removes update, insert and delete anomalies, and putting org_id in every key keeps each company's data separate.
+- What was hard: my test database setup. Docker would not start on my machine, so I moved the tests to a separate Neon test branch with safety checks.
+- What I want to learn next: Hyperdrive for faster database connections, then row-level security.
