@@ -410,7 +410,7 @@ export function createServer({ identity }: ServerOptions): McpServer {
     {
       title: "List orders, a page at a time",
       description:
-        "List the signed-in user's company's individual orders, newest first, one page at a time: order ID, date, customer, city, number of lines, units and total. Filter by date range, part of a customer's name or part of a product's name. Every page also says how many orders match in all and their total value, so you can answer \"how many orders did X place?\" from the first page. Use this when the user wants to see, find or browse specific orders. For totals by month, product or customer use get_sales_summary instead, and for other business questions use answer_business_question. To see more, call again with nextCursor and the same filters. Amounts are Pakistani rupees.",
+        "List the signed-in user's company's individual orders, newest first, one page at a time: order ID, date, customer, city, number of lines, units and total. Filter by date range, part of a customer's name or part of a product's name. Every page also says how many orders match in all and their total value, so you can answer \"how many orders did X place?\" from the first page. Use this when the user wants to see, find or browse specific orders. For totals by month, product or customer use get_sales_summary instead, and for other business questions use answer_business_question. To see more, call again with the same filters and cursor set to the nextCursor value given at the end of the result. Amounts are Pakistani rupees.",
       inputSchema: ListOrdersInput,
       outputSchema: ListOrdersOutput,
       annotations: READ_ONLY,
@@ -432,10 +432,17 @@ export function createServer({ identity }: ServerOptions): McpServer {
       if (matching.orders === 0) {
         text = filtered ? "No orders match these filters. Try a wider date range or a shorter name." : NO_DATA;
       } else {
-        const more = nextCursor ? "More orders follow: call list_orders again with this nextCursor and the same filters." : "This is the last page.";
-        text = asData(
-          `Showing ${orders.length} of ${matching.orders} matching orders (worth PKR ${matching.revenue} in all), newest first:\n\n${markdownTable(orders)}\n\n${more}`,
-        );
+        // The cursor goes in the TEXT, not only in structuredContent: some
+        // clients never show structuredContent to the model, and a model that
+        // can't see the cursor can't fetch the next page. It sits OUTSIDE the
+        // business-data block because the server wrote it, not a person, and
+        // it is base64url, so it can't carry instructions or break the block.
+        const more = nextCursor
+          ? `More orders follow. For the next page, call list_orders again with the same filters and cursor set to exactly this value:\nnextCursor: ${nextCursor}`
+          : "This is the last page.";
+        text = `${asData(
+          `Showing ${orders.length} of ${matching.orders} matching orders (worth PKR ${matching.revenue} in all), newest first:\n\n${markdownTable(orders)}`,
+        )}\n\n${more}`;
       }
       return { content: [{ type: "text", text }], structuredContent: { orders, nextCursor, matching } };
     },

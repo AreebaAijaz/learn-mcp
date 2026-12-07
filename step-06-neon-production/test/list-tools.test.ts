@@ -69,6 +69,38 @@ describe("list_orders", () => {
     expect(sum).toBe(cents("4329305.00"));
   });
 
+  it("pages through every order using ONLY the text result, as a model that never sees structuredContent must", async () => {
+    // Some clients show the model the text content and nothing else. So this
+    // reads the order IDs and the cursor from the text alone and never looks
+    // at structuredContent, except to check the text tells the same story.
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    for (;;) {
+      const result = await ok(full, "list_orders", { limit: 50, ...(cursor ? { cursor } : {}) });
+      const text: string = result.content[0].text;
+      const [data, after] = text.split("</business-data>");
+      expect(after, "the text must close the business-data block").toBeDefined();
+      seen.push(...[...data!.matchAll(/^\| (SO-\d+) \|/gm)].map((m) => m[1]!));
+      pages++;
+      expect(pages, "too many pages: the cursor is not moving forward").toBeLessThan(100);
+
+      // The cursor is server-written, so it sits after the data block, never inside it.
+      expect(data).not.toContain("nextCursor");
+      const match = after!.match(/^nextCursor: (\S+)$/m);
+      expect(match?.[1] ?? null, "the cursor in the text must be the exact cursor").toBe(result.structuredContent.nextCursor);
+      if (!match) {
+        expect(after).toContain("This is the last page.");
+        break;
+      }
+      expect(after).toContain("call list_orders again with the same filters");
+      cursor = match[1];
+    }
+    expect(pages).toBe(8); // 367 orders, 50 a page
+    expect(seen).toHaveLength(367);
+    expect(new Set(seen).size).toBe(367);
+  });
+
   it("filters by date range, matching the monthly totals", async () => {
     const monthly = await ok(full, "answer_business_question", { question: "monthly_revenue", from: "2026-03-01", to: "2026-03-31" });
     const march = monthly.structuredContent.rows[0];

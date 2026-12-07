@@ -125,6 +125,15 @@ describe("describe_schema", () => {
     expect(items.foreignKeys.every((fk) => fk.startsWith("FOREIGN KEY (org_id,"))).toBe(true);
     expect(result.content[0].text).toContain("# Sales database schema");
   });
+
+  it("puts every column's meaning in the text too, for clients that never show structuredContent", async () => {
+    const { result } = await callTool(empty, "describe_schema");
+    const text: string = result.content[0].text;
+    const tables = result.structuredContent.tables as { columns: { name: string; description: string | null }[] }[];
+    const described = tables.flatMap((t) => t.columns).filter((c) => c.description);
+    expect(described.length).toBeGreaterThan(0);
+    for (const c of described) expect(text, `${c.name}'s meaning is missing from the text`).toContain(c.description!.replaceAll("|", "/"));
+  });
 });
 
 describe("compare_designs", () => {

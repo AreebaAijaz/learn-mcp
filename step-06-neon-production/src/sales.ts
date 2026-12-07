@@ -451,8 +451,12 @@ export function schemaMarkdown(tables: TableDescription[]): string {
   for (const t of tables) {
     parts.push("", `## ${t.table}`);
     if (t.description) parts.push("", t.description);
-    parts.push("", "| Column | Type | Required |", "| --- | --- | --- |");
-    for (const c of t.columns) parts.push(`| ${c.name} | ${c.type} | ${c.nullable ? "no" : "yes"} |`);
+    // Column meanings go in the text too, not only in structuredContent, which
+    // some clients never show the model. A '|' would break the table.
+    parts.push("", "| Column | Type | Required | Meaning |", "| --- | --- | --- | --- |");
+    for (const c of t.columns) {
+      parts.push(`| ${c.name} | ${c.type} | ${c.nullable ? "no" : "yes"} | ${(c.description ?? "").replaceAll("|", "/")} |`);
+    }
     parts.push("");
     if (t.primaryKey) parts.push(`- Key: ${t.primaryKey}`);
     for (const f of t.foreignKeys) parts.push(`- ${f}`);
