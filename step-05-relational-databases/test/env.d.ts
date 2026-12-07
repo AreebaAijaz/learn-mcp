@@ -1,10 +1,15 @@
 import type { D1Migration } from "cloudflare:test";
+import type { Migration } from "../scripts/migrate-core.ts";
 
-// The test-only binding vitest.config.ts adds.
+// The test-only bindings vitest.config.ts adds.
 declare global {
   namespace Cloudflare {
     interface Env {
       TEST_MIGRATIONS: D1Migration[];
+      /** The step-05-test Neon branch (direct endpoint), for making throwaway databases. */
+      TEST_SERVER_URL: string;
+      /** db/migrations/*.sql, read in Node by vitest.config.ts. */
+      TEST_NEON_MIGRATIONS: Migration[];
     }
   }
 }

@@ -6,3 +6,13 @@
 BETTER_AUTH_URL=http://localhost:8787
 # Signs cookies and OAuth queries, and encrypts the JWT signing keys. 32+ random bytes.
 BETTER_AUTH_SECRET=replace-with-a-long-random-value
+# Neon, your DEV branch, the POOLED connection string (host has -pooler in it).
+# The Worker opens a short connection per request, which the pooler handles well.
+# In production: npx wrangler secret put DATABASE_URL  (the step-05 branch's pooled string)
+DATABASE_URL=postgresql://user:password@ep-example-pooler.region.aws.neon.tech/neondb?sslmode=verify-full
+# Neon, the EMPTY step-05-test branch that exists only for `npm test`. Each run
+# creates its own database there, migrates it and drops it. The tests refuse
+# this URL if it has the same endpoint as DATABASE_URL or MIGRATION_DATABASE_URL,
+# if its host names step-05, dev, main or prod, or if its database has tables.
+# The role needs CREATEDB (the branch's owner role, neondb_owner, has it).
+TEST_DATABASE_URL=postgresql://user:password@ep-example-test.region.aws.neon.tech/neondb?sslmode=verify-full
