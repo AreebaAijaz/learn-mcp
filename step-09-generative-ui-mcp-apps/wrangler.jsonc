@@ -1,0 +1,86 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "learn-mcp-step-09",
+	"main": "src/index.ts",
+	// Today's date in UTC. Node.js compatibility is on by default from
+	// 2026-08-04, so no nodejs_compat flag is needed.
+	"compatibility_date": "2026-12-08",
+	"observability": {
+		"enabled": true
+	},
+	// Serve only the main workers.dev URL. Sign-in, token audience and
+	// discovery are all built from BETTER_AUTH_URL, so a preview URL
+	// (<version>-learn-mcp-step-09.<you>.workers.dev) would show pages that
+	// can't complete a sign-in. Said explicitly, so Wrangler stops defaulting it.
+	"workers_dev": true,
+	"preview_urls": false,
+	// Not secret: the public origin Better Auth builds its issuer and token
+	// audience from. .dev.vars overrides it with http://localhost:8787 locally.
+	// BETTER_AUTH_SECRET is a secret: `npx wrangler secret put BETTER_AUTH_SECRET`.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-09.muhammadaijaz3333.workers.dev"
+	},
+	// Better Auth's database: users, sessions, companies, members, OAuth clients
+	// and signing keys. Auth data only; business data lives in Neon.
+	// Created with: npx wrangler d1 create learn-mcp-step-09-auth
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-09-auth",
+			"database_id": "dac80c6f-0b17-44e3-b3ee-6b29b23b7ec3"
+		}
+	],
+	// The sales data in Neon, reached ONLY through Hyperdrive, which keeps a pool
+	// of connections near the database so each request's short connection is
+	// cheap. Its origin is the step-09 branch's DIRECT string (no -pooler) for the
+	// connector role stockroom_app; the Worker holds no connection string itself.
+	// Created with:
+	//   npx wrangler hyperdrive create learn-mcp-step-09 --connection-string="..." --caching-disabled
+	// Caching is off because the cache keys on the query text, not on the company
+	// set in the transaction, so it could hand one company another's rows (19.9).
+	// Locally, `npm run dev` connects to the dev branch instead, from the
+	// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE variable in .env.
+	// Workers AI, for embeddings: bge-m3 (@cf/baai/bge-m3, 1,024 dimensions)
+	// turns policy rules, product descriptions and questions into vectors
+	// (src/embedder.ts). The binding is the Worker's own permission, so the
+	// Worker needs no API token. Always remote, even in `npm run dev`; the
+	// tests turn remote bindings off and use the test embedder instead.
+	"ai": {
+		"binding": "AI"
+	},
+	// Per-company settings cache (src/settings.ts). Every key is built with
+	// tenantKey() and starts with the company: org:<orgId>:settings. Neon holds
+	// the settings; KV only caches them, and an update deletes the key.
+	// Created with: npx wrangler kv namespace create learn-mcp-step-09-settings
+	"kv_namespaces": [
+		{
+			"binding": "SETTINGS",
+			"id": "1b096c30157041b1af9171ce01c78036"
+		}
+	],
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			// Hyperdrive config learn-mcp-step-09 (not a secret: useless without
+			// this Cloudflare account). Check caching is off with:
+			//   npx wrangler hyperdrive get aa2a716f30884aa382a20c2a1745c995
+			"id": "aa2a716f30884aa382a20c2a1745c995"
+		},
+		{
+			// The enterprise company's OWN database (TENANCY.md): a separate free
+			// Neon project, reached only through this binding, chosen per request
+			// by the tenant router (src/tenant-router.ts) from the catalog row
+			// tier = 'dedicated', hyperdrive_binding = 'HYPERDRIVE_ENTERPRISE'.
+			// Its origin is the DIRECT string for stockroom_app on that project's
+			// step-09 branch, so step 9's migrations never touch step 8's copy.
+			// Created with:
+			//   npx wrangler hyperdrive create learn-mcp-step-09-enterprise --connection-string="..." --caching-disabled
+			// Check caching is off with:
+			//   npx wrangler hyperdrive get 13c8095a31b2435c947d9a991fa48e0b
+			// Locally, `npm run dev` connects to the string in
+			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.
+			"binding": "HYPERDRIVE_ENTERPRISE",
+			"id": "13c8095a31b2435c947d9a991fa48e0b"
+		}
+	]
+}
