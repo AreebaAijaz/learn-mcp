@@ -61,16 +61,17 @@
 		{
 			// The enterprise company's OWN database (TENANCY.md): a separate free
 			// Neon project, reached only through this binding, chosen per request
-			// by the tenant router (src/tenant.ts) from the catalog row
+			// by the tenant router (src/tenant-router.ts) from the catalog row
 			// tier = 'dedicated', hyperdrive_binding = 'HYPERDRIVE_ENTERPRISE'.
 			// Its origin is that project's DIRECT string for stockroom_app.
 			// Created with:
 			//   npx wrangler hyperdrive create learn-mcp-step-07-enterprise --connection-string="..." --caching-disabled
-			// REPLACE the placeholder id below with the one that command prints.
+			// Check caching is off with:
+			//   npx wrangler hyperdrive get d6d1775061d242da88e98c2340bf82bb
 			// Locally, `npm run dev` connects to the string in
 			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.
 			"binding": "HYPERDRIVE_ENTERPRISE",
-			"id": "00000000000000000000000000000000"
+			"id": "d6d1775061d242da88e98c2340bf82bb"
 		}
 	]
 }
