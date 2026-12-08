@@ -36,7 +36,6 @@ I planted each bug, ran the tests, then removed it.
 | 2. `list_orders` running outside `forTenant` (no company set) | The data matrix's own-data checks: Alpha saw 0 orders instead of 367, and Bravo couldn't find its own order. Row-level security failed closed, so nothing leaked. | The policy checks, the query check |
 | 3. `customer_last_order` with no `org_id` filter | Only the query check (`query-org-filter.test.ts`), which runs every query as the owner. On Neon the owner has `BYPASSRLS`, so it skips row-level security. | The data matrix, the policy checks |
 
-<!-- Explain in your own words why bug 3 gets past the data matrix, and why that still matters. -->
 
 `row-level-security.test.ts` also proves that neither `neondb_owner` nor `stockroom_app` may `TRUNCATE` any company table.
 
@@ -59,7 +58,6 @@ I then checked the other tools. `describe_schema` had the same gap: column meani
 
 ## Reflection
 
-<!-- Three lines in your own words. -->
 - **What I learned:** I learned RLS, Hyperdrive pooling, why caching off.
 - **What was hard and how I got past it:** The cursor bug in Claude, figured out structuredContent is hidden.
 - **What I will learn next on my own:** I'll read about pgvector before step 8
