@@ -1,0 +1,52 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "learn-mcp-step-07",
+	"main": "src/index.ts",
+	// Today's date in UTC. Node.js compatibility is on by default from
+	// 2026-08-04, so no nodejs_compat flag is needed.
+	"compatibility_date": "2026-12-08",
+	"observability": {
+		"enabled": true
+	},
+	// Serve only the main workers.dev URL. Sign-in, token audience and
+	// discovery are all built from BETTER_AUTH_URL, so a preview URL
+	// (<version>-learn-mcp-step-07.<you>.workers.dev) would show pages that
+	// can't complete a sign-in. Said explicitly, so Wrangler stops defaulting it.
+	"workers_dev": true,
+	"preview_urls": false,
+	// Not secret: the public origin Better Auth builds its issuer and token
+	// audience from. .dev.vars overrides it with http://localhost:8787 locally.
+	// BETTER_AUTH_SECRET is a secret: `npx wrangler secret put BETTER_AUTH_SECRET`.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-07.muhammadaijaz3333.workers.dev"
+	},
+	// Better Auth's database: users, sessions, companies, members, OAuth clients
+	// and signing keys. Auth data only; business data lives in Neon.
+	// Created with: npx wrangler d1 create learn-mcp-step-07-auth
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-07-auth",
+			"database_id": "56f62094-3a50-48eb-932b-989fc9962f80"
+		}
+	],
+	// The sales data in Neon, reached ONLY through Hyperdrive, which keeps a pool
+	// of connections near the database so each request's short connection is
+	// cheap. Its origin is the step-07 branch's DIRECT string (no -pooler) for the
+	// connector role stockroom_app; the Worker holds no connection string itself.
+	// Created with:
+	//   npx wrangler hyperdrive create learn-mcp-step-07 --connection-string="..." --caching-disabled
+	// Caching is off because the cache keys on the query text, not on the company
+	// set in the transaction, so it could hand one company another's rows (19.9).
+	// Locally, `npm run dev` connects to the dev branch instead, from the
+	// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE variable in .env.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			// Hyperdrive config learn-mcp-step-07 (not a secret: useless without
+			// this Cloudflare account). Check caching is off with:
+			//   npx wrangler hyperdrive get 74028f399f484bcaa29b5f1a8be333ad
+			"id": "74028f399f484bcaa29b5f1a8be333ad"
+		}
+	]
+}
