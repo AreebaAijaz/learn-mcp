@@ -1,5 +1,5 @@
 import { createMcpHandler, type StatelessMcpHandler } from "agents/mcp/server";
-import { identityFromAuthInfo } from "./identity";
+import { tenantFromAuthInfo } from "./tenant";
 import { createServer } from "./server";
 
 /**
@@ -8,10 +8,10 @@ import { createServer } from "./server";
  * McpServer.
  *
  * The factory receives this request's authInfo, which index.ts fills in after
- * verifying the token and looking up the role (handler.fetch(request,
- * { authInfo })). The identity inside it is handed to createServer, so every
- * tool handler of THIS request sees THIS caller, and nothing else.
+ * verifying the token and resolving the tenant (handler.fetch(request,
+ * { authInfo })). The tenant context inside it is handed to createServer, so
+ * every tool handler of THIS request sees THIS caller, and nothing else.
  */
 export function createSalesHandler(): StatelessMcpHandler {
-  return createMcpHandler((ctx) => createServer({ identity: identityFromAuthInfo(ctx.authInfo) }), { route: "/mcp" });
+  return createMcpHandler((ctx) => createServer({ tenant: tenantFromAuthInfo(ctx.authInfo) }), { route: "/mcp" });
 }

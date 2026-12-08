@@ -103,14 +103,14 @@ describe("the identity inside tool handlers", () => {
   it("gives the user and company from the token, and the role from the membership table", async () => {
     const alice = await connectNewUser("Alice");
     const result = await whoami(alice);
-    expect(result.structuredContent).toEqual({ userId: alice.userId, orgId: alice.orgId, role: "admin" });
+    expect(result.structuredContent).toEqual({ userId: alice.userId, orgId: alice.orgId, role: "admin", tier: "shared" });
   });
 
   it("ignores a company passed as a tool argument", async () => {
     const bob = await connectNewUser("Bob");
     const result = await whoami(bob, { orgId: "another-company", userId: "another-user" });
     // Either the extra arguments are rejected, or they're ignored: never used.
-    if (!result.isError) expect(result.structuredContent).toEqual({ userId: bob.userId, orgId: bob.orgId, role: "admin" });
+    if (!result.isError) expect(result.structuredContent).toEqual({ userId: bob.userId, orgId: bob.orgId, role: "admin", tier: "shared" });
   });
 
   it("sees a demotion on the very next call, with the same token", async () => {

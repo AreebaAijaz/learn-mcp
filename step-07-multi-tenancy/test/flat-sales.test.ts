@@ -8,7 +8,7 @@ import { forTenant } from "../src/db";
 
 type Count = { n: number };
 /** Reads as the Worker does: the connector role, with the demo company set for row-level security. */
-const asDemo = <T>(fn: Parameters<typeof forTenant<T>>[1]) => forTenant({ orgId: "org_demo" }, fn, { readOnly: true });
+const asDemo = <T>(fn: Parameters<typeof forTenant<T>>[1]) => forTenant({ orgId: "org_demo", database: "HYPERDRIVE" }, fn, { readOnly: true });
 const one =async (sql: string): Promise<number> => (await asDemo((db) => db.query<Count>(sql)))[0]!.n;
 
 describe("staging.flat_sales", () => {
@@ -59,7 +59,7 @@ describe("staging.flat_sales", () => {
     // server's role may not write to staging.flat_sales at all.
     await expect(
       forTenant(
-        { orgId: "org_demo" },
+        { orgId: "org_demo", database: "HYPERDRIVE" },
         (db) =>
           db.query(
             `INSERT INTO staging.flat_sales (row_no, org_id, product_name, product_category, unit_price)

@@ -198,7 +198,7 @@ export const QUESTION_NAMES = Object.keys(QUESTIONS) as [QuestionName, ...Questi
 
 /**
  * Runs one named question for one company. `orgId` comes from the verified
- * identity (server.ts), never from the model.
+ * tenant context (server.ts), never from the model.
  */
 export async function answerQuestion(db: Db, orgId: string, name: QuestionName, options: QuestionOptions): Promise<Row[]> {
   const question: Question = QUESTIONS[name];
@@ -356,7 +356,7 @@ export interface ComparisonResult {
   findings: string[];
 }
 
-/** Runs one comparison for one company (from the verified identity). */
+/** Runs one comparison for one company (from the verified tenant context). */
 export async function compareDesigns(db: Db, orgId: string, name: ComparisonName): Promise<ComparisonResult> {
   const comparison: Comparison = COMPARISONS[name];
   const flat = await db.query<Row>(comparison.flatSql, [orgId]);

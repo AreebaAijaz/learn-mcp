@@ -20,13 +20,17 @@ async function companyTables(): Promise<string[]> {
   return rows.map((r) => r.t);
 }
 
+// Every table with an org_id. Step 7 added the tenant catalog (0008) and the
+// per-company settings (0009): both carry org_id, so both must be here.
 const EXPECTED_TABLES = [
   "public.categories",
+  "public.company_settings",
   "public.customers",
   "public.order_counters",
   "public.order_items",
   "public.orders",
   "public.products",
+  "public.tenants",
   "staging.flat_sales",
 ];
 

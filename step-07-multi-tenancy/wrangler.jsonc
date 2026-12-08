@@ -40,6 +40,16 @@
 	// set in the transaction, so it could hand one company another's rows (19.9).
 	// Locally, `npm run dev` connects to the dev branch instead, from the
 	// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE variable in .env.
+	// Per-company settings cache (src/settings.ts). Every key is built with
+	// tenantKey() and starts with the company: org:<orgId>:settings. Neon holds
+	// the settings; KV only caches them, and an update deletes the key.
+	// Created with: npx wrangler kv namespace create learn-mcp-step-07-settings
+	"kv_namespaces": [
+		{
+			"binding": "SETTINGS",
+			"id": "1c153678dbbb4513a897b99e00fae5be"
+		}
+	],
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
@@ -47,6 +57,20 @@
 			// this Cloudflare account). Check caching is off with:
 			//   npx wrangler hyperdrive get 74028f399f484bcaa29b5f1a8be333ad
 			"id": "74028f399f484bcaa29b5f1a8be333ad"
+		},
+		{
+			// The enterprise company's OWN database (TENANCY.md): a separate free
+			// Neon project, reached only through this binding, chosen per request
+			// by the tenant router (src/tenant.ts) from the catalog row
+			// tier = 'dedicated', hyperdrive_binding = 'HYPERDRIVE_ENTERPRISE'.
+			// Its origin is that project's DIRECT string for stockroom_app.
+			// Created with:
+			//   npx wrangler hyperdrive create learn-mcp-step-07-enterprise --connection-string="..." --caching-disabled
+			// REPLACE the placeholder id below with the one that command prints.
+			// Locally, `npm run dev` connects to the string in
+			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.
+			"binding": "HYPERDRIVE_ENTERPRISE",
+			"id": "00000000000000000000000000000000"
 		}
 	]
 }

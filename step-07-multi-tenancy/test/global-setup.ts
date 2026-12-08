@@ -9,14 +9,16 @@
 import { Client } from "pg";
 import { applyMigrations } from "../scripts/migrate-core.ts";
 import { readMigrationDir } from "../scripts/migration-files.ts";
-import { CONNECTOR_ROLE, connectorPassword, databaseUrl, testDatabaseName, testServerUrl } from "./postgres-config.ts";
+import { CONNECTOR_ROLE, connectorPassword, databaseUrl, enterpriseDatabaseName, testDatabaseName, testServerUrl } from "./postgres-config.ts";
 
 /** A run that crashed before its teardown leaves its database behind; clear those after an hour. */
 const STALE_AFTER_MS = 60 * 60 * 1000;
 
 export default async function setup(): Promise<() => Promise<void>> {
   const serverUrl = testServerUrl();
-  const name = testDatabaseName();
+  // Two databases per run: the shared one, and one standing in for the
+  // enterprise company's own database. Both get the same migrations.
+  const names = [testDatabaseName(), enterpriseDatabaseName()];
 
   // Neon may need a few seconds to wake the branch's compute.
   const admin = new Client({ connectionString: serverUrl, connectionTimeoutMillis: 20_000 });
@@ -31,40 +33,46 @@ export default async function setup(): Promise<() => Promise<void>> {
   try {
     await refuseUnlessEmpty(admin);
     await dropStaleRunDatabases(admin);
-    // The name is ours (test_<time>_<pid>), checked in postgres-config.ts, so
-    // it is safe in an identifier, which can't be a $1 parameter.
-    await admin.query(`CREATE DATABASE ${name}`);
+    // The names are ours (test_<time>_<pid>[_ent]), checked in
+    // postgres-config.ts, so they are safe in an identifier, which can't be a
+    // $1 parameter.
+    for (const name of names) await admin.query(`CREATE DATABASE ${name}`);
   } catch (err) {
+    for (const name of names) await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`).catch(() => {});
     await admin.end();
     throw err;
   }
 
-  const db = new Client({ connectionString: databaseUrl(name), connectionTimeoutMillis: 20_000 });
-  db.on("error", () => {});
-  try {
-    await db.connect();
-    await applyMigrations(db, await readMigrationDir());
-    // 0005 created the connector role without a password (the file is
-    // committed). Give it this run's random one, so the Worker under test can
-    // sign in as it. ALTER ROLE can't take a $1 parameter, so the password is
-    // passed as a parameter to format(), which quotes it as a literal (%L).
-    const { rows } = await db.query<{ sql: string }>(
-      `SELECT format('ALTER ROLE ${CONNECTOR_ROLE} WITH PASSWORD %L', $1::text) AS sql`,
-      [connectorPassword()],
-    );
-    await db.query(rows[0]!.sql);
-  } catch (err) {
-    await db.end().catch(() => {});
-    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
-    await admin.end();
-    throw err;
+  const migrations = await readMigrationDir();
+  for (const name of names) {
+    const db = new Client({ connectionString: databaseUrl(name), connectionTimeoutMillis: 20_000 });
+    db.on("error", () => {});
+    try {
+      await db.connect();
+      await applyMigrations(db, migrations);
+      // 0005 created the connector role without a password (the file is
+      // committed). Give it this run's random one, so the Worker under test can
+      // sign in as it. ALTER ROLE can't take a $1 parameter, so the password is
+      // passed as a parameter to format(), which quotes it as a literal (%L).
+      // A role belongs to the whole branch, so both databases share it.
+      const { rows } = await db.query<{ sql: string }>(
+        `SELECT format('ALTER ROLE ${CONNECTOR_ROLE} WITH PASSWORD %L', $1::text) AS sql`,
+        [connectorPassword()],
+      );
+      await db.query(rows[0]!.sql);
+    } catch (err) {
+      await db.end().catch(() => {});
+      for (const n of names) await admin.query(`DROP DATABASE IF EXISTS ${n} WITH (FORCE)`);
+      await admin.end();
+      throw err;
+    }
+    await db.end();
   }
-  await db.end();
 
   return async () => {
     try {
       // FORCE closes any connection a test left open, so the drop can't hang.
-      await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+      for (const name of names) await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
       const { rows } = await admin.query<{ n: number }>(
         "SELECT count(*)::int AS n FROM pg_database WHERE datname ~ '^(test|scratch)_'",
       );
@@ -96,7 +104,7 @@ async function refuseUnlessEmpty(admin: Client): Promise<void> {
 /** Drops test_/scratch_ databases left by runs that crashed more than an hour ago. */
 async function dropStaleRunDatabases(admin: Client): Promise<void> {
   const { rows } = await admin.query<{ datname: string }>(
-    "SELECT datname FROM pg_database WHERE datname ~ '^(test|scratch)_[0-9]+_[0-9a-f]+$'",
+    "SELECT datname FROM pg_database WHERE datname ~ '^(test|scratch)_[0-9]+_[0-9a-f]+(_ent)?$'",
   );
   const cutoff = Date.now() - STALE_AFTER_MS;
   for (const { datname } of rows) {

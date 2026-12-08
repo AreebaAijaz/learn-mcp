@@ -12,7 +12,7 @@ const ROLE = "stockroom_app";
 
 /** The SQLSTATE a statement fails with when run as the connector role. */
 async function codeAsConnector(sql: string): Promise<string | undefined> {
-  const error = await forTenant({ orgId: "org_demo" }, (db) => db.query(sql)).catch((e: unknown) => e);
+  const error = await forTenant({ orgId: "org_demo", database: "HYPERDRIVE" }, (db) => db.query(sql)).catch((e: unknown) => e);
   return (error as { code?: string } | undefined)?.code;
 }
 
@@ -118,7 +118,7 @@ describe("the connector role, trying for real through Hyperdrive", () => {
   });
 
   it("can still read the demo company's sales", async () => {
-    const [row] = await forTenant({ orgId: "org_demo" }, (db) =>
+    const [row] = await forTenant({ orgId: "org_demo", database: "HYPERDRIVE" }, (db) =>
       db.query<{ n: number }>("SELECT count(*)::int AS n FROM public.orders WHERE org_id = 'org_demo'"),
     );
     expect(row?.n).toBe(367);

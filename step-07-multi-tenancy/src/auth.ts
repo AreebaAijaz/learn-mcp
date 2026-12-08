@@ -225,6 +225,12 @@ export function createAuth({ baseURL, secret, db, waitUntil }: AuthConfig) {
         // Choice 2: whoever creates a company is its admin. The plugin's
         // default would be "owner"; we keep just two roles, member and admin.
         creatorRole: "admin",
+        // An invitation (invite_member) may be accepted only by a signed-in
+        // user whose email matches it AND is verified. The server sends no
+        // email yet, so the operator verifies an invitee's address with
+        // `npm run admin:verify-email` after confirming it out of band
+        // (TENANCY.md, "Invitations").
+        requireEmailVerificationOnInvitation: true,
       }),
     ],
   });

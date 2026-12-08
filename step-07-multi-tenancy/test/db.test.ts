@@ -6,7 +6,7 @@ import { DatabaseUnavailableError, forTenant } from "../src/db";
 // forTenant against the real test database that test/global-setup.ts made for
 // this run inside the step-07-test Neon branch. No mocks: these are real round trips.
 
-const DEMO = { orgId: "org_demo" };
+const DEMO = { orgId: "org_demo", database: "HYPERDRIVE" } as const;
 
 describe("forTenant", () => {
   it("connects through the HYPERDRIVE binding, as the connector role, with the company set", async () => {
@@ -30,8 +30,8 @@ describe("forTenant", () => {
   });
 
   it("refuses a missing or malformed company before it connects", async () => {
-    await expect(forTenant({ orgId: "" }, (db) => db.query("SELECT 1"))).rejects.toThrow(/verified company/);
-    await expect(forTenant({ orgId: "x'; DROP TABLE orders; --" }, (db) => db.query("SELECT 1"))).rejects.toThrow(/verified company/);
+    await expect(forTenant({ orgId: "", database: "HYPERDRIVE" }, (db) => db.query("SELECT 1"))).rejects.toThrow(/verified company/);
+    await expect(forTenant({ orgId: "x'; DROP TABLE orders; --", database: "HYPERDRIVE" }, (db) => db.query("SELECT 1"))).rejects.toThrow(/verified company/);
   });
 
   it("opens a READ ONLY transaction when asked, so a write is refused", async () => {

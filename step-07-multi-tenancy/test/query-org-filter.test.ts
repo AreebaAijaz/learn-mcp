@@ -82,12 +82,12 @@ async function everyRead(db: Db, orgId: string): Promise<Record<string, unknown>
   }
   for (const comparison of COMPARISON_NAMES) out[`compare ${comparison}`] = await compareDesigns(db, orgId, comparison);
   out.describe_schema = await describeSchema(db);
-  const first = await listOrders(db, orgId, {}, { limit: 50 });
+  const first = await listOrders(db, orgId, {}, { limit: 50, userId: "query-check" });
   out["list_orders page 1"] = first;
-  out["list_orders page 2"] = await listOrders(db, orgId, {}, { limit: 50, cursor: first.nextCursor! });
-  out["list_orders customer"] = await listOrders(db, orgId, { customer: "a" }, { limit: 50 });
-  out["list_orders product"] = await listOrders(db, orgId, { product: "o" }, { limit: 50 });
-  out["list_orders one day"] = await listOrders(db, orgId, { from: "2026-01-01", to: "2026-01-01" }, { limit: 50 });
+  out["list_orders page 2"] = await listOrders(db, orgId, {}, { limit: 50, cursor: first.nextCursor!, userId: "query-check" });
+  out["list_orders customer"] = await listOrders(db, orgId, { customer: "a" }, { limit: 50, userId: "query-check" });
+  out["list_orders product"] = await listOrders(db, orgId, { product: "o" }, { limit: 50, userId: "query-check" });
+  out["list_orders one day"] = await listOrders(db, orgId, { from: "2026-01-01", to: "2026-01-01" }, { limit: 50, userId: "query-check" });
   for (const group of SUMMARY_GROUP_NAMES) out[`summary ${group}`] = await summarizeSales(db, orgId, group, { limit: 50 });
   return out;
 }
@@ -103,7 +103,7 @@ describe("the query check: every tool query, with row-level security out of the 
 
   it("gives the demo company exactly the same answers without row-level security as with it", async () => {
     const withoutRls = await asOwnerBypassingRls((db) => everyRead(db, A));
-    const withRls = await forTenant({ orgId: A }, (db) => everyRead(db, A), { readOnly: true });
+    const withRls = await forTenant({ orgId: A, database: "HYPERDRIVE" }, (db) => everyRead(db, A), { readOnly: true });
     for (const key of Object.keys(withRls)) {
       const text = JSON.stringify(withoutRls[key]);
       expect(text.includes(MARKER), `${key}: shows company B's rows: its query is missing an org_id filter`).toBe(false);

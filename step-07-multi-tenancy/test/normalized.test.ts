@@ -27,7 +27,7 @@ async function inRollback<T>(fn: (client: Client) => Promise<T>): Promise<T> {
 
 // Reads as the Worker does: the connector role, with the demo company set for row-level security.
 const q = <R extends Row>(sql: string, params: unknown[] = []) =>
-  forTenant({ orgId: DEMO_ORG }, (db) => db.query<R>(sql, params), { readOnly: true });
+  forTenant({ orgId: DEMO_ORG, database: "HYPERDRIVE" }, (db) => db.query<R>(sql, params), { readOnly: true });
 
 describe("the normalized tables", () => {
   it("hold every customer, category, product, order and order line once", async () => {

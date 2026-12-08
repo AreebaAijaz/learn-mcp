@@ -5,6 +5,7 @@ import { forTenant } from "../src/db";
 import { callTool, rpc, seedCompany } from "./helpers/mcp";
 import { connectNewUser, type Connection } from "./helpers/oauth";
 import { asOwner, asOwnerFor } from "./helpers/owner";
+import { onShared } from "./helpers/tenants";
 
 // THE DATA MATRIX (book lesson 19.12). Company Alpha tries to reach company
 // Bravo's rows in every way the server offers: every business table, read and
@@ -94,7 +95,7 @@ async function tool(who: Connection, name: string, args: Record<string, unknown>
 
 /** What a statement fails with when Alpha runs it, or undefined if it succeeds. */
 async function alphaError(sql: string, params: unknown[] = []): Promise<{ code?: string; message: string } | undefined> {
-  return forTenant(alpha, (db) => db.query(sql, params)).then(
+  return forTenant(onShared(alpha), (db) => db.query(sql, params)).then(
     () => undefined,
     (e: unknown) => ({ code: (e as { code?: string }).code, message: String((e as Error).message) }),
   );
@@ -103,7 +104,7 @@ async function alphaError(sql: string, params: unknown[] = []): Promise<{ code?:
 describe("the data matrix: every table, as the connector role", () => {
   it("shows Alpha only Alpha's rows in every table, and some of them", async () => {
     for (const t of TABLES) {
-      const [row] = await forTenant(alpha, (db) =>
+      const [row] = await forTenant(onShared(alpha), (db) =>
         db.query<{ total: number; foreign: number; bravo: number }>(
           `SELECT count(*)::int AS total,
                   (count(*) FILTER (WHERE org_id <> $1))::int AS foreign,
@@ -120,13 +121,13 @@ describe("the data matrix: every table, as the connector role", () => {
 
   it("shows Alpha none of Bravo's rows even when a query asks for them by company", async () => {
     for (const t of TABLES) {
-      const [row] = await forTenant(alpha, (db) => db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${t} WHERE org_id = $1`, [bravo.orgId]));
+      const [row] = await forTenant(onShared(alpha), (db) => db.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${t} WHERE org_id = $1`, [bravo.orgId]));
       expect(row!.n, t).toBe(0);
     }
   });
 
   it("shows Bravo its own marker rows (the matrix can tell 'hidden' from 'missing')", async () => {
-    const [row] = await forTenant(bravo, (db) =>
+    const [row] = await forTenant(onShared(bravo), (db) =>
       db.query<{ c: number; p: number; o: number; f: number }>(
         `SELECT (SELECT count(*)::int FROM customers WHERE name = 'Bravo Marker Customer') AS c,
                 (SELECT count(*)::int FROM products WHERE name = 'Bravo Marker Tea') AS p,
@@ -160,7 +161,7 @@ describe("the data matrix: every table, as the connector role", () => {
     const moved = await alphaError("UPDATE order_counters SET org_id = $1 WHERE org_id = $2", [bravo.orgId, alpha.orgId]);
     expect(moved?.message).toMatch(/row-level security/);
     // Bravo's counter is invisible to Alpha, so the update finds nothing to change.
-    const changed = await forTenant(alpha, (db) =>
+    const changed = await forTenant(onShared(alpha), (db) =>
       db.query("UPDATE order_counters SET last_number = last_number + 1 WHERE org_id = $1 RETURNING org_id", [bravo.orgId]),
     );
     expect(changed).toEqual([]);
@@ -268,7 +269,9 @@ describe("the data matrix: every tool, as Alpha over MCP", () => {
       expectNoBravo(name, result);
       expect(JSON.stringify(result).includes(bravo.email), `${name} shows Bravo's member`).toBe(false);
     }
-    const resource = await rpc(alpha, "resources/read", { uri: "schema://sales" });
+    const resource = await rpc(alpha, "resources/read", { uri: "schema://sales" }, "schema://sales");
+    // A real read, not an error: otherwise "nothing of Bravo's" would prove nothing.
+    expect(resource.result?.contents?.[0]?.text, JSON.stringify(resource.error)).toContain("orders");
     expectNoBravo("schema://sales", resource);
     const prompts = await rpc(alpha, "prompts/list");
     for (const prompt of prompts.result.prompts as Array<{ name: string; arguments?: Array<{ name: string; required?: boolean }> }>) {

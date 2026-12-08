@@ -10,6 +10,8 @@ declare global {
       TEST_SERVER_URL: string;
       /** This run's database as the OWNER role, for fixtures only. The Worker uses HYPERDRIVE. */
       TEST_OWNER_DATABASE_URL: string;
+      /** This run's enterprise database (HYPERDRIVE_ENTERPRISE) as the OWNER role, for fixtures only. */
+      TEST_ENTERPRISE_OWNER_DATABASE_URL: string;
       /** db/migrations/*.sql, read in Node by vitest.config.ts. */
       TEST_NEON_MIGRATIONS: Migration[];
     }

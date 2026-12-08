@@ -13,10 +13,8 @@ import { Client } from "pg";
  * BYPASSRLS, but planting a company's rows with that company set keeps the
  * fixtures honest on any database.
  */
-export async function asOwnerFor<T>(orgId: string, fn: (q: OwnerQuery) => Promise<T>): Promise<T> {
-  const client = new Client({ connectionString: env.TEST_OWNER_DATABASE_URL });
-  client.on("error", () => {});
-  await client.connect();
+export async function asOwnerFor<T>(orgId: string, fn: (q: OwnerQuery) => Promise<T>, database: TestDatabase = "shared"): Promise<T> {
+  const client = await ownerClientFor(database);
   try {
     await client.query("BEGIN");
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
@@ -29,6 +27,21 @@ export async function asOwnerFor<T>(orgId: string, fn: (q: OwnerQuery) => Promis
   } finally {
     await client.end();
   }
+}
+
+/** This run's two databases: the shared one, and the enterprise company's own. */
+export type TestDatabase = "shared" | "enterprise";
+
+/** A connected OWNER client on one of this run's databases. The caller ends it. */
+export async function ownerClientFor(database: TestDatabase): Promise<Client> {
+  const client = new Client({
+    connectionString: database === "shared" ? env.TEST_OWNER_DATABASE_URL : env.TEST_ENTERPRISE_OWNER_DATABASE_URL,
+  });
+  // Every Client needs an error listener: in the Workers runtime the socket
+  // can report its own close as an error, which crashes without one.
+  client.on("error", () => {});
+  await client.connect();
+  return client;
 }
 
 // `any` rows: fixtures read back a known column or two and check them.

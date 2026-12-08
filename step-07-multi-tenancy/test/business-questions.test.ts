@@ -9,7 +9,7 @@ import { answerQuestion, QUESTION_NAMES, type QuestionName, type QuestionOptions
 // categories and weekdays all add up to the same year.
 
 const ask = (question: QuestionName, options: Partial<QuestionOptions> = {}, orgId = "org_demo"): Promise<Row[]> =>
-  forTenant({ orgId }, (db) => answerQuestion(db, orgId, question, { limit: 10, ...options }), { readOnly: true });
+  forTenant({ orgId, database: "HYPERDRIVE" }, (db) => answerQuestion(db, orgId, question, { limit: 10, ...options }), { readOnly: true });
 
 const YEAR_REVENUE = "4329305.00";
 const YEAR_ORDERS = 367;

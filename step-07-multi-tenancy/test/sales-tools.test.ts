@@ -28,20 +28,30 @@ describe("tools/list", () => {
       "compare_designs",
       "create_order",
       "describe_schema",
+      "get_company_settings",
       "get_sales_summary",
+      "invite_member",
       "list_company_members",
+      "list_my_companies",
       "list_orders",
+      "remove_member",
+      "update_company_settings",
       "whoami",
     ]);
   });
 
-  it("marks every tool but create_order read-only, and no tool destructive", () => {
+  it("marks only the tools that change something as not read-only, and only remove_member destructive", () => {
+    const changes = ["create_order", "invite_member", "remove_member", "update_company_settings"];
     for (const tool of Object.values(tools)) {
-      expect(tool.annotations.readOnlyHint, tool.name).toBe(tool.name !== "create_order");
-      expect(tool.annotations.destructiveHint, tool.name).toBe(false);
+      expect(tool.annotations.readOnlyHint, tool.name).toBe(!changes.includes(tool.name));
+      expect(tool.annotations.destructiveHint, tool.name).toBe(tool.name === "remove_member");
     }
     // create_order adds a new order on every call, so it is not idempotent.
     expect(tools.create_order.annotations.idempotentHint).toBe(false);
+    // Repeating these leaves the same result.
+    for (const name of ["invite_member", "remove_member", "update_company_settings"]) {
+      expect(tools[name].annotations.idempotentHint, name).toBe(true);
+    }
   });
 
   it("offers no input that could carry SQL or a company, and refuses extra fields", () => {

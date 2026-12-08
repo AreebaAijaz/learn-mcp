@@ -3,7 +3,7 @@ import { oauthProviderAuthServerMetadata } from "@better-auth/oauth-provider";
 import { AUTH_BASE_PATH } from "./auth";
 import { getAuth, MCP_RESOURCE } from "./auth-instance";
 import { createSalesHandler } from "./handler";
-import { resolveIdentity, toAuthInfo } from "./identity";
+import { resolveTenant, toAuthInfo } from "./tenant";
 import { renderPage } from "./pages";
 
 // Built once, when the Worker starts (see handler.ts for why that is safe).
@@ -13,7 +13,7 @@ const handler = createSalesHandler();
 const RESOURCE_METADATA_URL = `${new URL(MCP_RESOURCE).origin}/.well-known/oauth-protected-resource/mcp`;
 
 /** A JSON-RPC error response, the shape MCP clients expect from /mcp. */
-function mcpError(status: 401 | 403, message: string, headers: Record<string, string> = {}): Response {
+function mcpError(status: 401 | 403 | 503, message: string, headers: Record<string, string> = {}): Response {
   return Response.json({ jsonrpc: "2.0", error: { code: -32000, message }, id: null }, { status, headers });
 }
 
@@ -33,18 +33,19 @@ function getProtectedMcp(env: Env): (request: Request) => Promise<Response> {
   protectedMcp ??= requireMcpAuth(
     getAuth(),
     async (request, claims) => {
-      // Who is calling: user and company from the token, role from D1, now.
-      const result = await resolveIdentity(env.AUTH_DB, claims);
+      // Whose request this is: user and company from the token, role from
+      // D1 and tier from the tenant router, all resolved now, once.
+      const result = await resolveTenant(env.AUTH_DB, claims);
       if (!result.ok) {
         return result.status === 401
           ? mcpError(401, result.message, {
               "WWW-Authenticate": `Bearer error="invalid_token", error_description="${result.message}", resource_metadata="${RESOURCE_METADATA_URL}"`,
             })
-          : mcpError(403, result.message);
+          : mcpError(result.status, result.message);
       }
       // "Bearer <token>" (or "DPoP <token>"): keep just the token.
       const token = request.headers.get("authorization")?.split(" ")[1] ?? "";
-      return handler.fetch(request, { authInfo: toAuthInfo(token, claims, result.identity, MCP_RESOURCE) });
+      return handler.fetch(request, { authInfo: toAuthInfo(token, claims, result.tenant, MCP_RESOURCE) });
     },
     { resource: MCP_RESOURCE },
   );

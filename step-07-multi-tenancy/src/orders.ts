@@ -109,12 +109,17 @@ interface CursorBody {
   id: string;
   /** filterKey() of the call that made it. */
   f: string;
+  /** The company and the user it was made for (book lesson 18.12, rule 4). */
+  o: string;
+  u: string;
 }
 
-// base64url of UTF-8 JSON. Opaque to the model, and NOT a secret: it holds only
-// a position and the filters, never the company. A cursor from another company
-// would just mean "orders before this date", and still only for the caller's
-// company, because $1 always comes from the token.
+// base64url of UTF-8 JSON. Opaque to the model, and NOT a secret: it holds a
+// position, the filters, and the company and user it was made for. A cursor
+// handed to another company or person is refused (rule 4), so a pasted or
+// replayed cursor can never continue someone else's listing. Even without that
+// check it could only mean "orders before this date" for the CALLER's company,
+// because $1 always comes from the token; the check makes the mistake visible.
 function encodeCursor(body: CursorBody): string {
   const bytes = new TextEncoder().encode(JSON.stringify(body));
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
@@ -122,7 +127,7 @@ function encodeCursor(body: CursorBody): string {
 
 const BAD_CURSOR = "cursor is not one this tool returned. Leave cursor out to start from the newest order, or pass nextCursor from the previous page exactly as it was.";
 
-function decodeCursor(cursor: string, filters: OrderFilters): CursorBody {
+function decodeCursor(cursor: string, filters: OrderFilters, owner: { orgId: string; userId: string }): CursorBody {
   let body: unknown;
   try {
     const binary = atob(cursor.replaceAll("-", "+").replaceAll("_", "/"));
@@ -137,29 +142,38 @@ function decodeCursor(cursor: string, filters: OrderFilters): CursorBody {
     !/^\d{4}-\d{2}-\d{2}$/.test(b.d) ||
     typeof b.id !== "string" ||
     !/^SO-[0-9]{1,18}$/.test(b.id) ||
-    typeof b.f !== "string"
+    typeof b.f !== "string" ||
+    typeof b.o !== "string" ||
+    typeof b.u !== "string"
   ) {
     throw new InvalidCursorError(BAD_CURSOR);
+  }
+  if (b.o !== owner.orgId || b.u !== owner.userId) {
+    throw new InvalidCursorError(
+      "cursor was made for another person or company, so it can't continue this listing. Leave cursor out to start again from the newest order.",
+    );
   }
   if (b.f !== filterKey(filters)) {
     throw new InvalidCursorError(
       "cursor came from a call with different filters (from, to, customer or product). Repeat that call's filters with this cursor, or leave cursor out to start again with the new filters.",
     );
   }
-  return { d: b.d, id: b.id, f: b.f };
+  return { d: b.d, id: b.id, f: b.f, o: b.o, u: b.u };
 }
 
 /**
- * One page of the caller's company's orders, newest first. `orgId` comes from
- * the verified identity (server.ts), never from the model.
+ * One page of the caller's company's orders, newest first. `orgId` and
+ * `page.userId` come from the verified tenant context (server.ts), never from
+ * the model; the cursor is bound to both.
  */
 export async function listOrders(
   db: Db,
   orgId: string,
   filters: OrderFilters,
-  page: { limit: number; cursor?: string | undefined },
+  page: { limit: number; cursor?: string | undefined; userId: string },
 ): Promise<OrderPage> {
-  const after = page.cursor === undefined ? null : decodeCursor(page.cursor, filters);
+  const owner = { orgId, userId: page.userId };
+  const after = page.cursor === undefined ? null : decodeCursor(page.cursor, filters, owner);
   const base = [orgId, filters.from ?? null, filters.to ?? null, containsPattern(filters.customer), containsPattern(filters.product)];
 
   // One extra row tells us whether there is another page, without a count.
@@ -167,7 +181,7 @@ export async function listOrders(
   const orders = rows.slice(0, page.limit);
   const last = orders.at(-1);
   const nextCursor =
-    rows.length > page.limit && last ? encodeCursor({ d: last.order_date, id: last.order_id, f: filterKey(filters) }) : null;
+    rows.length > page.limit && last ? encodeCursor({ d: last.order_date, id: last.order_id, f: filterKey(filters), o: orgId, u: page.userId }) : null;
 
   const [matching] = await db.query<{ orders: number; revenue: string }>(MATCHING_SQL, base);
   return { orders, nextCursor, matching: matching ?? { orders: 0, revenue: "0.00" } };

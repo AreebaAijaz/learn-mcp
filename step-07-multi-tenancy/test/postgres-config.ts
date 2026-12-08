@@ -102,6 +102,16 @@ export function testDatabaseName(): string {
   return name;
 }
 
+/**
+ * This run's SECOND database, standing in for the enterprise company's own
+ * database (TENANCY.md): test_<time>_<pid>_ent, on the same empty test branch,
+ * so the dedicated tier is tested without another Neon branch or project. The
+ * Worker reaches it through HYPERDRIVE_ENTERPRISE, exactly as in production.
+ */
+export function enterpriseDatabaseName(): string {
+  return `${testDatabaseName()}_ent`;
+}
+
 /** The test branch's URL with its database swapped for `database`. */
 export function databaseUrl(database: string): string {
   const u = new URL(testServerUrl());

@@ -3,6 +3,7 @@ import { forTenant } from "../src/db";
 import { callTool, errorText, rpc, seedCompany } from "./helpers/mcp";
 import { connectNewUser, type Connection } from "./helpers/oauth";
 import { asOwner } from "./helpers/owner";
+import { onShared } from "./helpers/tenants";
 
 // create_order, called over MCP through the Worker as the connector role, with
 // what it wrote checked as the owner. Each company here is new, so the orders
@@ -217,7 +218,7 @@ describe("forTenant, for a write", () => {
     // As the connector role, through Hyperdrive: write an order header, then fail
     // before its lines. The header must not survive.
     await expect(
-      forTenant(writer, async (db) => {
+      forTenant(onShared(writer), async (db) => {
         await db.query(
           "INSERT INTO orders (org_id, order_id, customer_id, order_date, created_by) VALUES ($1, 'SO-99999999', $2::bigint, DATE '2026-12-01', $3)",
           [writer.orgId, customer!.id, writer.userId],

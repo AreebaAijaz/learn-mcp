@@ -1,9 +1,9 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { env, exports } from "cloudflare:workers";
-import { Client as PgClient } from "pg";
+import { exports } from "cloudflare:workers";
 import { expect } from "vitest";
 import { copyDemoCompany } from "../../scripts/seed-core";
 import type { Connection } from "./oauth";
+import { ownerClientFor, type TestDatabase } from "./owner";
 
 const ORIGIN = "http://localhost:8787"; // BETTER_AUTH_URL in vitest.config.ts
 const PROTOCOL_VERSION = "2026-07-28";
@@ -81,12 +81,11 @@ export async function mcpClient(who: Connection): Promise<Client> {
 /**
  * Gives a company the demo sales data (COMMITTED to this run's test database,
  * which is dropped at the end). With `until`, it keeps only orders up to that
- * day, so two companies can hold different numbers.
+ * day, so two companies can hold different numbers. A dedicated-tier company
+ * is seeded in the "enterprise" database, where the router sends it.
  */
-export async function seedCompany(orgId: string, until?: string): Promise<void> {
-  const client = new PgClient({ connectionString: env.TEST_OWNER_DATABASE_URL });
-  client.on("error", () => {});
-  await client.connect();
+export async function seedCompany(orgId: string, until?: string, database: TestDatabase = "shared"): Promise<void> {
+  const client = await ownerClientFor(database);
   try {
     await client.query("BEGIN");
     await copyDemoCompany(client, orgId);

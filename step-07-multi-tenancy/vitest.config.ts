@@ -1,7 +1,7 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 import { readMigrationDir } from "./scripts/migration-files.ts";
-import { connectorUrl, databaseUrl, testDatabaseName, testServerUrl } from "./test/postgres-config.ts";
+import { connectorUrl, databaseUrl, enterpriseDatabaseName, testDatabaseName, testServerUrl } from "./test/postgres-config.ts";
 
 // Runs the tests inside the real Workers runtime (workerd), using the same
 // wrangler.jsonc as `wrangler dev` and `wrangler deploy`.
@@ -15,6 +15,9 @@ export default defineConfig(async () => {
   // tests can never reach the dev branch that .env names.
   const hyperdriveUrl = connectorUrl(testDatabaseName());
   process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = hyperdriveUrl;
+  // The same for the enterprise company's own database (a second test database).
+  const enterpriseUrl = connectorUrl(enterpriseDatabaseName());
+  process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE = enterpriseUrl;
   return {
     plugins: [
       cloudflareTest({
@@ -25,7 +28,9 @@ export default defineConfig(async () => {
           // Neon branch, signed in as the connector role stockroom_app, exactly
           // as in production. It replaces the id in wrangler.jsonc and anything
           // in .env, so a test can never reach your dev or step-07 branch.
-          hyperdrives: { HYPERDRIVE: hyperdriveUrl },
+          // HYPERDRIVE_ENTERPRISE likewise points at this run's second
+          // database, standing in for the enterprise company's own.
+          hyperdrives: { HYPERDRIVE: hyperdriveUrl, HYPERDRIVE_ENTERPRISE: enterpriseUrl },
           bindings: {
             TEST_MIGRATIONS: migrations,
             // Test-only values, so the tests never need your .dev.vars and run
@@ -36,6 +41,8 @@ export default defineConfig(async () => {
             // (seeding companies, checking constraints, reading pg_roles). The
             // Worker's code never sees this binding.
             TEST_OWNER_DATABASE_URL: databaseUrl(testDatabaseName()),
+            // The enterprise test database as the owner, for fixtures only.
+            TEST_ENTERPRISE_OWNER_DATABASE_URL: databaseUrl(enterpriseDatabaseName()),
             // The test branch itself, for tests that need a database of their
             // own (the runner tests). Already checked by testServerUrl().
             TEST_SERVER_URL: testServerUrl(),
