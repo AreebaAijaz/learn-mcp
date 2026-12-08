@@ -51,7 +51,7 @@ The trade-off: HNSW is approximate. On random vectors, the hardest case, it foun
 
 ## Project defence
 
-Step 8 ends a milestone, so a defence is required (SUBMITTING.md section 10). Video link: TODO
+https://youtu.be/plcVkMNsbb8
 
 ## Reflection
 
