@@ -127,8 +127,7 @@ B on the dedicated tier, C shared with no playbook) and `test/skills.test.ts`:
 
 ## Defence video
 
-(add link)
-
+https://youtu.be/NfFyghqSTtA
 
 ## Reflection
 
