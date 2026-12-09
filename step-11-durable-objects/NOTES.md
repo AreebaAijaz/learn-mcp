@@ -56,9 +56,6 @@ Prompts to try in Claude and ChatGPT:
 - "Start an order for Rawal Retail." Then "Add 5 Sugar 1kg." Then "Make that 3, and add 2 Basmati Rice 5kg." Then "Show my draft." Then "Submit it."
 - Rate limit: "Add these 25 products to my draft one at a time, each with its own add_to_draft call: Test 1, Test 2, … Test 25." Then "Clear my draft."
 
-## Practice
-
-Practice:
 
 ## Reflection
 
