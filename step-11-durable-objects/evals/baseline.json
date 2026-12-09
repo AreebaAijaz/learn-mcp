@@ -1,0 +1,12 @@
+{
+  "test-hash-v1": {
+    "found_in_top3": 0.9,
+    "abstention": 1,
+    "threshold": 0.2
+  },
+  "@cf/baai/bge-m3": {
+    "found_in_top3": 1,
+    "abstention": 1,
+    "threshold": 0.5
+  }
+}
