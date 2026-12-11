@@ -40,6 +40,7 @@ I rolled back to the version with the secret, not to `a08e7731`, because a rollb
 - **Eval gate skipped without an API key:** `ANTHROPIC_API_KEY` is not set in GitHub, so the gate will skip with a notice until it is.
 - **Wrangler instead of `cf`:** no `cf build` / `cf deploy --prebuilt`; CI builds and deploys in one job (see `RELEASE.md`).
 - Tests use the step-11-test Neon branch, as in step 17.
+- CI for steps 17 and 18 share one Neon test branch, so both workflows use the same concurrency group and run one at a time.
 
 ## Releases
 

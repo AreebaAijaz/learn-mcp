@@ -48,10 +48,11 @@ jobs:
     name: Architecture check, typecheck and tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Two step 18 runs would share the step-11-test branch; one at a time.
-    # (Each run creates and drops its own databases inside it.)
+    # Steps 17 and 18 share the step-11-test Neon branch, so this job uses the
+    # same concurrency group as step-17-ci.yml: step 17 and step 18 CI never use
+    # the branch at the same time. (Each run creates and drops its own databases.)
     concurrency:
-      group: neon-step-11-test-branch-step-18
+      group: step-17-neon-test-branch
       cancel-in-progress: false
     env:
       TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
@@ -94,8 +95,9 @@ jobs:
     # below needs BOTH jobs to have passed.
     needs: checks
     if: ${{ always() }}
+    # Same group as above and as step-17-ci.yml: one test run on the branch at a time.
     concurrency:
-      group: neon-step-11-test-branch-step-18
+      group: step-17-neon-test-branch
       cancel-in-progress: false
     env:
       TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
