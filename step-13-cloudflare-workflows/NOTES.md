@@ -2,8 +2,14 @@ https://learn-mcp-step-13.muhammadaijaz3333.workers.dev/mcp
 
 # Step 13: Durable Jobs with Cloudflare Workflows (NOTES)
 
-Live server: `learn-mcp-step-13` on Cloudflare Workers, version `2c582f69-a2d5-4c3f-a6e4-eb7a43a09268`. Screenshots: `claude.png` and `chatgpt.png` in this folder (a report started, checked until it is ready, approved, and checked again until published).
+Live server: `learn-mcp-step-13` on Cloudflare Workers, version `2c582f69-a2d5-4c3f-a6e4-eb7a43a09268`.
 
+## Testing in Claude and ChatGPT
+
+Screenshots are in this folder:
+
+- **`claude.png` (Claude):** a 2026 report started (run `TA6Y7A43SL`), checked until it was awaiting approval, with the summary (367 orders, PKR 4,329,305.00, 12 customers, 14 products, best month November PKR 433,090.00, top product Basmati Rice 5kg PKR 1,041,250.00, top customer Gulberg Grocers PKR 440,105.00), then approved and published at 2026-12-10 10:07 UTC.
+- **`chatgpt.png` (ChatGPT):** a 2026 report started (run `UR2Q6YJPFA`) and checked until it was awaiting approval, with the same totals (PKR 4,329,305.00, 367 orders, 14 products), and not approved. In the same chat, a status check for Claude's run `TA6Y7A43SL` came back "No report run TA6Y7A43SL was found for you in this company". ChatGPT was connected as a different account from Claude, so it could not see that run: the server answers "not found" for another company's run, and for a member's run that someone else started.
 
 ## How I built it
 
