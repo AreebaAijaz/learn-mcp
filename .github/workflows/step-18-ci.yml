@@ -1,0 +1,243 @@
+# Step 18: CI/CD for learn-mcp-step-18.
+#
+# Built from step 17's workflow (same two test jobs, same TEST_DATABASE_URL
+# secret), plus deploys. step-17-ci.yml is left as it was, because step 17 is
+# still being graded.
+#
+#   every push / pull request -> checks (architecture, typecheck, full tests)
+#                                and isolation (cross-tenant suite)
+#   push to main that changes this step -> deploy-staging (after both pass)
+#   manual "Run workflow" on main       -> checks, isolation, eval-gate against
+#                                          staging, then deploy-production, which
+#                                          waits for approval in the GitHub
+#                                          Environment "production"
+#
+# Repository secrets (Settings -> Secrets and variables -> Actions). No value
+# is in this file:
+#   TEST_DATABASE_URL      the empty step-11-test Neon branch (tests)
+#   CLOUDFLARE_API_TOKEN   a token with "Edit Cloudflare Workers" rights (deploys)
+#   CLOUDFLARE_ACCOUNT_ID  your Cloudflare account ID (deploys)
+#   ANTHROPIC_API_KEY      optional: turns the eval gate on
+#   EVAL_MCP_TOKEN         needed with ANTHROPIC_API_KEY: a test user's token for staging
+# Missing deploy secrets make the deploy jobs skip with a notice, not fail.
+name: step-18 CI/CD
+
+on:
+  push:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-ci.yml"
+  pull_request:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: step-18-deploy-and-test
+
+env:
+  STAGING_URL: https://learn-mcp-step-18-staging.muhammadaijaz3333.workers.dev
+  PRODUCTION_URL: https://learn-mcp-step-18.muhammadaijaz3333.workers.dev
+
+jobs:
+  checks:
+    name: Architecture check, typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # Two step 18 runs would share the step-11-test branch; one at a time.
+    # (Each run creates and drops its own databases inside it.)
+    concurrency:
+      group: neon-step-11-test-branch-step-18
+      cancel-in-progress: false
+    env:
+      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Architecture check (ARCHITECTURE.md)
+        run: npm run check:architecture
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests (Workers runtime, then Node)
+        run: npm test
+
+  isolation:
+    name: Tenant isolation (cross-tenant suite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # After the main job, so the two never use the test branch at once. Still
+    # runs if checks failed, so a leak is always reported by name; every deploy
+    # below needs BOTH jobs to have passed.
+    needs: checks
+    if: ${{ always() }}
+    concurrency:
+      group: neon-step-11-test-branch-step-18
+      cancel-in-progress: false
+    env:
+      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Cross-tenant and row-level security tests
+        run: npm run test:isolation
+
+  deploy-staging:
+    name: Deploy staging (learn-mcp-step-18-staging)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [checks, isolation]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.checks.result == 'success' && needs.isolation.result == 'success' }}
+    concurrency:
+      group: step-18-deploy-staging
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check deploy secrets
+        id: secrets
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice title=Staging deploy skipped::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set as a repository secret, so nothing was deployed. Add both to deploy from CI."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - if: steps.secrets.outputs.ok == 'true'
+        run: npm ci
+      # One build of the widgets and one bundle, deployed once. (Wrangler has
+      # no separate "deploy a prebuilt bundle" step like cf deploy --prebuilt;
+      # see RELEASE.md.)
+      - name: Build and deploy staging
+        if: steps.secrets.outputs.ok == 'true'
+        run: npm run deploy:staging
+      - name: Smoke check staging
+        if: steps.secrets.outputs.ok == 'true'
+        run: bash scripts/smoke-check.sh "$STAGING_URL"
+
+  eval-gate:
+    name: Eval gate against staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [checks, isolation]
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.checks.result == 'success' && needs.isolation.result == 'success' }}
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      EVAL_MCP_TOKEN: ${{ secrets.EVAL_MCP_TOKEN }}
+    steps:
+      - name: Check eval secret
+        id: secrets
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::notice title=Eval gate skipped::ANTHROPIC_API_KEY is not set as a repository secret, so the automated evals did not run. The release relies on the tests, the isolation suite and the manual test plan (TEST-PLAN.md)."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - if: steps.secrets.outputs.ok == 'true'
+        run: npm ci
+      - name: Run the evals against staging
+        if: steps.secrets.outputs.ok == 'true'
+        env:
+          EVAL_MCP_URL: ${{ env.STAGING_URL }}/mcp
+        # Exit 2 means some cases failed; the next step decides with the pass
+        # rate. Exit 1 (a missing token, an API error) fails the gate here.
+        run: |
+          set +e
+          npm run evals
+          code=$?
+          if [ "$code" = "1" ]; then echo "::error title=Eval gate::the eval script could not run (see the log above)."; exit 1; fi
+          exit 0
+      - name: Block the release if the pass rate dropped
+        if: steps.secrets.outputs.ok == 'true'
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const files = fs.readdirSync("evals/results").filter((f) => /^api-.*\.json$/.test(f)).sort();
+            if (!files.length) { console.log("::error title=Eval gate::no results file"); process.exit(1); }
+            const { results } = JSON.parse(fs.readFileSync("evals/results/" + files.at(-1), "utf8"));
+            const passed = results.filter((r) => r.toolOk && r.argProblems.length === 0).length;
+            const rate = passed / results.length;
+            const min = JSON.parse(fs.readFileSync("evals/release-gate.json", "utf8")).min_pass_rate;
+            console.log(`Eval pass rate ${passed}/${results.length} = ${rate.toFixed(3)}, minimum ${min}`);
+            if (rate < min) { console.log("::error title=Eval gate::pass rate dropped below the release gate; production is blocked."); process.exit(1); }
+          '
+
+  deploy-production:
+    name: Deploy production (learn-mcp-step-18)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [checks, isolation, eval-gate]
+    # Only from "Run workflow" on main, only if the tests, the isolation suite
+    # and the eval gate (passed or skipped without a key) all succeeded.
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.checks.result == 'success' && needs.isolation.result == 'success' && needs.eval-gate.result == 'success' }}
+    # The required reviewer on this GitHub Environment is the manual approval.
+    environment:
+      name: production
+      url: ${{ env.PRODUCTION_URL }}/mcp
+    concurrency:
+      group: step-18-deploy-production
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Check deploy secrets
+        id: secrets
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice title=Production deploy skipped::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set, so nothing was deployed."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.secrets.outputs.ok == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.secrets.outputs.ok == 'true'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - if: steps.secrets.outputs.ok == 'true'
+        run: npm ci
+      - name: Smoke check staging first
+        if: steps.secrets.outputs.ok == 'true'
+        run: bash scripts/smoke-check.sh "$STAGING_URL"
+      - name: Build and deploy production
+        if: steps.secrets.outputs.ok == 'true'
+        run: npm run deploy:production
+      - name: Smoke check production
+        if: steps.secrets.outputs.ok == 'true'
+        run: bash scripts/smoke-check.sh "$PRODUCTION_URL"

@@ -1,0 +1,4 @@
+{
+  "comment": "Step 18 release gate (.github/workflows/step-18-ci.yml, job eval-gate). Production is blocked if the automated eval pass rate against staging falls below min_pass_rate. 0.93 = 28 of 30: the step 17 manual pass scored 29 of 30 in Claude (E30 failed), allowing one more case of model noise. Raise it once a real automated baseline exists.",
+  "min_pass_rate": 0.93
+}
