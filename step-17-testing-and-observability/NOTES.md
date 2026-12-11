@@ -43,6 +43,12 @@ Exit code 1. After undoing it the check passed again (exit 0), and `src/orders.t
 - Logs and traces from real Claude and ChatGPT calls have not been looked at yet. The custom spans are proven only by typecheck and by the tests running through them (the test runtime does not export traces).
 - Queue consumer and Workflow spans are separate traces from the request that started them; they are joined by `requestId` in the logs.
 
+## Live tests
+
+Tested live in Claude and ChatGPT on 2026-12-11. Manual eval pass (evals/manual-results.md): Claude 29/30, ChatGPT 30/30. E30 failed in Claude (describe_schema chosen instead of compare_designs); no tool descriptions were changed in this step, so the final pass equals the first pass. The 4 write prompts were run with "do not run anything, only name the tool". Workers Logs show one tool_call line per call (tool, duration, outcome, company, user, request ID, no arguments), and a trace of a call shows db.transaction, D1 and rate-limit spans. The automated evals run (npm run evals) was not run: no Claude API credits. CI: the architecture check and typecheck passed; the full tests need the TEST_DATABASE_URL GitHub secret, added on 2026-12-11, and were re-run after that.
+
+CI runs the architecture check, typecheck, fast tests and the isolation suite. The full 555-test suite takes ~32 min locally and is run before each tag.
+
 Practice:
 
 What I learned:

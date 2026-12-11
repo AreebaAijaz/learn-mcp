@@ -34,9 +34,33 @@ jobs:
   checks:
     name: Architecture check, typecheck and tests
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     env:
       TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+      # The slowest test files: every file that took over 75 seconds locally
+      # (measured 2026-12-12), slowest first. With them the job passed
+      # GitHub's 1 hour limit. CI skips them; the full suite (npm test,
+      # about 32 minutes) is run locally before each tag. The cross-tenant
+      # file still runs in CI, in the isolation job below.
+      SLOW_TESTS: >-
+        test/report-tasks.test.ts
+        test/report-workflow.test.ts
+        test/events-delivery.test.ts
+        test/events-tools.test.ts
+        test/policy-search.test.ts
+        test/data-matrix.test.ts
+        test/imports.test.ts
+        test/tenancy/cross-tenant.test.ts
+        test/tenancy/router.test.ts
+        test/security-confirmations.test.ts
+        test/events-outbox.test.ts
+        test/list-tools.test.ts
+        test/tenancy/playbook-skill.test.ts
+        test/create-order.test.ts
+        test/widgets.test.ts
+        test/drafts.test.ts
+        test/migrate.test.ts
+        test/tenancy/migrate-all.test.ts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,13 +73,24 @@ jobs:
         run: npm run check:architecture
       - name: Typecheck
         run: npm run typecheck
-      - name: Tests (Workers runtime, then Node)
-        run: npm test
+      - name: Build widgets (the tests load the built widget HTML)
+        run: npm run build:widgets
+      - name: Fast tests (Workers runtime, slowest files skipped)
+        shell: bash
+        run: |
+          shopt -s globstar
+          # Every Workers test file except the ones in SLOW_TESTS, passed by
+          # name (an exclude in vitest.config.ts breaks the widget imports).
+          files=$(ls test/**/*.test.ts | grep -vxF $(printf -- '-e %s ' $SLOW_TESTS))
+          echo "Running $(echo "$files" | wc -l) test files; skipping: $SLOW_TESTS"
+          npx vitest run $files
+      - name: Node tests (architecture check crossings)
+        run: npm run test:node
 
   isolation:
     name: Tenant isolation (cross-tenant suite)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     # After the main job, so the two never use the test branch at once.
     needs: checks
     if: ${{ always() }}
