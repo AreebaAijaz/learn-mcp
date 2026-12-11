@@ -53,6 +53,6 @@ CI runs the architecture check, typecheck, a small fast test set and the isolati
 - ci.png shows the passing CI run (run #3, commit 3d68acb: architecture check, typecheck, fast tests and the tenant isolation suite).
 
 
-What I learned: Tests only prove what they cover, so I need evals to check that the model picks the right tool, one log line per tool call (with no personal data) to see what happened, and an architecture check in CI to keep code from crossing the server's boundaries.
-What was hard and how I got past it: CI kept timing out because GitHub's runner is about three times slower than my machine; I timed each test file, kept a small fast set plus the isolation suite in CI, and run the full 555 tests locally before each tag.
-What I will learn next on my own: Running the automated evals through the Claude API once I have credits, and following one request across the queue and Workflow traces, which are not linked yet.
+**What I learned**: Tests only prove what they cover, so I need evals to check that the model picks the right tool, one log line per tool call (with no personal data) to see what happened, and an architecture check in CI to keep code from crossing the server's boundaries.
+**What was hard and how I got past it**: CI kept timing out because GitHub's runner is about three times slower than my machine; I timed each test file, kept a small fast set plus the isolation suite in CI, and run the full 555 tests locally before each tag.
+**What I will learn next on my own**: Running the automated evals through the Claude API once I have credits, and following one request across the queue and Workflow traces, which are not linked yet.
