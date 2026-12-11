@@ -103,10 +103,11 @@ The free plan allows 10 D1 databases and all are used by steps 4 to 13, so step 
 
 ## Project defence
 
-Link: (to add)
+https://youtu.be/jgLjvpEd0_I
 
-Practice:
 
-**What I learned**:
-**What was hard and how I got past it**:
-**What I will learn next on my own**:
+## Reflections 
+
+**What I learned**: How to send events from an MCP server safely. 
+**What was hard and how I got past it**: After adding events, 11 old tests failed with timeouts and old wording checks. I found every order was starting the real queue consumer and slowing the database, so the tests now capture that message, and I updated the old checks. All 496 tests passed.
+**What I will learn next on my own**: How to build a real webhook receiver that checks the signature, and how push delivery works over a long-lived stream.
