@@ -2,20 +2,20 @@ https://learn-mcp-step-13.muhammadaijaz3333.workers.dev/mcp
 
 # Step 13: Durable Jobs with Cloudflare Workflows (NOTES)
 
-Live server: `learn-mcp-step-13` on Cloudflare Workers, version `2c582f69-a2d5-4c3f-a6e4-eb7a43a09268`.
+Live server: `learn-mcp-step-13` on Cloudflare Workers, deployed on 2026-12-10 as version `2c582f69-a2d5-4c3f-a6e4-eb7a43a09268`.
 
 ## Testing in Claude and ChatGPT
 
 Screenshots are in this folder:
 
-- **`claude.png` (Claude):** a 2026 report started (run `TA6Y7A43SL`), checked until it was awaiting approval, with the summary (367 orders, PKR 4,329,305.00, 12 customers, 14 products, best month November PKR 433,090.00, top product Basmati Rice 5kg PKR 1,041,250.00, top customer Gulberg Grocers PKR 440,105.00), then approved and published at 2026-12-10 10:07 UTC.
-- **`chatgpt.png` (ChatGPT):** a 2026 report started (run `UR2Q6YJPFA`) and checked until it was awaiting approval, with the same totals (PKR 4,329,305.00, 367 orders, 14 products), and not approved. In the same chat, a status check for Claude's run `TA6Y7A43SL` came back "No report run TA6Y7A43SL was found for you in this company". ChatGPT was connected as a different account from Claude, so it could not see that run: the server answers "not found" for another company's run, and for a member's run that someone else started.
+- **`claude.png` (Claude web): start, status, approve and published.** A 2026 report was started (run `TA6Y7A43SL`) and checked until it was awaiting approval, with its summary (367 orders, PKR 4,329,305.00, 12 customers, 14 products, best month November PKR 433,090.00, top product Basmati Rice 5kg PKR 1,041,250.00, top customer Gulberg Grocers PKR 440,105.00). It was then approved and published at 2026-12-10 10:07 UTC.
+- **`chatgpt.png` (ChatGPT): start, status and the cross-company "not found" answer.** A 2026 report was started (run `UR2Q6YJPFA`) and checked until it was awaiting approval, with the same totals (PKR 4,329,305.00, 367 orders, 14 products). A status check for another company's run code (`TA6Y7A43SL`) got "No report run TA6Y7A43SL was found for you in this company". The approve step was not run in ChatGPT.
 
 ## How I built it
 
 - **One Workflow, three tools.** The `GenerateSalesReport` Workflow (`src/report-workflow.ts`) is defined and bound in the same Worker that serves `/mcp` (`wrangler.jsonc` → `workflows`, binding `SALES_REPORT`, name `learn-mcp-step-13-sales-report`) and exported from `src/index.ts`. `start_sales_report` records the run and creates one instance, then answers at once with a short run code (like `K7M2Q9XR4T`). `get_report_status` shows the status, the current step, and once computed a short summary. `approve_report` (admins only) sends the `approval` event to that one run.
 - **Params are the tenant envelope.** Each instance gets `{ orgId, userId, requestId, year }` and nothing else, checked by a strict Zod schema. The instance ID is `org-<orgId>-run-<runId>`, built from the verified company, so a run code from another company names an instance this company's tools can never reach.
-- **Fixed step names.** `count orders`, `read orders page 1…N`, `compute totals`, `save report`, `mark awaiting approval`, `wait for approval`, `publish report` (plus `mark expired` and `mark failed`). A page step's name comes from its page number, which comes from a saved step result, so the names are the same on every replay, and a restart or redeploy reuses finished steps instead of running them again.
+- **Fixed step names.** `count orders`, `read orders page 1…N`, `compute totals`, `save report`, `mark awaiting approval`, `wait for approval`, `publish report` (plus `mark expired` and `mark failed`). A page step's name comes from its page number, which comes from a saved step result, so the names are the same every time `run()` is replayed, and finished steps return their saved results instead of running again. A test checks this after the approval wakes the instance.
 - **Small step results.** Each page step reads up to 200 orders, adds them up by month, product and customer in SQL, stores that page's totals on the run's row, and returns only a count and a cursor (a step result may be at most 1 MiB). Raw rows never leave Neon.
 - **Idempotent steps.** Page steps overwrite their own page entry; `compute totals` only reads the pages and overwrites the totals; `save report` is an UPSERT on `(org_id, run_id)`; the status steps set the same value again; publish leaves an already-published report alone.
 - **Every step re-checks.** Before its work, each step checks that the run's record exists in the envelope's company (row-level security plus `org_id = $1`), was started by the envelope's user, for that year, and that the starter is still a member. All queries go through `forTenant()` with a fresh placement slot, so the tenant router picks the shared or the dedicated database exactly as for a tool call.
@@ -27,14 +27,14 @@ Screenshots are in this folder:
 
 ## Watching runs in the Cloudflare dashboard
 
-**Workers & Pages → Workflows → `learn-mcp-step-13-sales-report`** (the Workflow of Worker `learn-mcp-step-13`). Each instance is listed by its ID (`org-<orgId>-run-<runId>`) with its status (running, waiting, complete, errored). Open one to see each step, its attempts, its duration and its saved output. A retried step shows more than one attempt with the error of each failed try. From the terminal: `npx wrangler workflows instances list learn-mcp-step-13-sales-report` and `npx wrangler workflows instances describe learn-mcp-step-13-sales-report <instance-id>`.
+**Workers & Pages → Workflows → `learn-mcp-step-13-sales-report`.** The deploy output listed this Workflow, and `npx wrangler workflows list` shows it with script `learn-mcp-step-13` and class `GenerateSalesReport`. Each instance's ID is `org-<orgId>-run-<runId>`.
 
 ## Limits and pricing that matter (free plan, from Cloudflare's docs, 2026-12-08)
 
 - **Steps:** at most 1,024 steps per instance, and 3,000 steps per day are free. A 367-order report is 8 steps, and the server caps a report at 400 page steps (80,000 orders).
 - **Step results and events:** at most 1 MiB each, which is why page steps return only a count and a cursor.
 - **CPU:** 10 ms per step on the free plan. Wall-clock time per step is unlimited, and waiting for Neon doesn't count as CPU, which is why the totals are added up in SQL.
-- **Concurrency:** 100 running instances per account. Instances waiting for an event or sleeping don't count, so reports waiting for approval are free to keep.
+- **Concurrency:** 100 running instances per account. Instances waiting for an event or sleeping don't count toward it, so reports waiting for approval don't use it up.
 - **Creation rate:** 100 instances per second.
 - **State:** 100 MB per instance; finished instances are kept for 3 days on the free plan; 1 GB-month of storage is free.
 - **Requests:** 100,000 per day, shared with the Worker's own requests.
@@ -62,11 +62,11 @@ Screenshots are in this folder:
 ## Shared resources (account limits)
 
 - **Hyperdrive: shared with steps 10 to 12.** The account is at the free plan's limit of 10 Hyperdrive configs, so step 13 reuses `learn-mcp-step-11` (shared tier) and `learn-mcp-step-10-enterprise`, both with caching off.
-- **Neon: shared branches.** The project is at its limit of 10 branches, so step 13 uses the `step-11` branch and tests on `step-11-test`. Migrations 0015 and 0016 are additive only, so steps 10 to 12 keep working.
+- **Neon: shared branches.** The project is at its limit of 10 branches, so step 13 uses the `step-11` branch and tests on `step-11-test`. Migrations 0015 and 0016 are additive only: they add the `reports` table and one column on it, which steps 10 to 12 never read or write.
 - **Not shared:** step 13 has its own Worker, D1 database (`learn-mcp-step-13-auth`), KV namespace (`learn-mcp-step-13-settings`), queues (`learn-mcp-step-13-order-imports` and `-dlq`), Workflow and `BETTER_AUTH_SECRET`.
 
 ## Reflection
 
 **What I learned**: A Workflow saves each step as it finishes, so after a crash or redeploy it skips the finished steps and carries on, as long as the step names never change.
-**What was hard and how I got past it**: Following how the Workflow, the reports table and the three tools fit together. I got past it by running a report myself in Claude and watching its steps in the Cloudflare dashboard.
+**What was hard and how I got past it**: Following how the Workflow, the reports table and the three tools fit together. I got past it by running a report myself in Claude, from start to published.
 **What I will learn next on my own**: How MCP Tasks (step 14) put a standard layer on top of this Workflow, and which clients support it.
