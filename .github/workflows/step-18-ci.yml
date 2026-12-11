@@ -127,6 +127,8 @@ jobs:
     steps:
       - name: Check deploy secrets
         id: secrets
+        # Runs before checkout, when step-18-deploy-and-test does not exist yet.
+        working-directory: .
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice title=Staging deploy skipped::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set as a repository secret, so nothing was deployed. Add both to deploy from CI."
@@ -166,6 +168,8 @@ jobs:
     steps:
       - name: Check eval secret
         id: secrets
+        # Runs before checkout, when step-18-deploy-and-test does not exist yet.
+        working-directory: .
         run: |
           if [ -z "$ANTHROPIC_API_KEY" ]; then
             echo "::notice title=Eval gate skipped::ANTHROPIC_API_KEY is not set as a repository secret, so the automated evals did not run. The release relies on the tests, the isolation suite and the manual test plan (TEST-PLAN.md)."
@@ -231,6 +235,8 @@ jobs:
     steps:
       - name: Check deploy secrets
         id: secrets
+        # Runs before checkout, when step-18-deploy-and-test does not exist yet.
+        working-directory: .
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::notice title=Production deploy skipped::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set, so nothing was deployed."
