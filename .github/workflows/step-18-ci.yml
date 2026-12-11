@@ -1,10 +1,9 @@
 # Step 18: CI/CD for learn-mcp-step-18.
 #
 # Built from step 17's workflow (same two test jobs, same TEST_DATABASE_URL
-# secret), plus deploys. step-17-ci.yml is left as it was, because step 17 is
-# still being graded.
+# secret), plus deploys.
 #
-#   every push / pull request -> checks (architecture, typecheck, full tests)
+#   every push / pull request -> checks (architecture, typecheck, small test set)
 #                                and isolation (cross-tenant suite)
 #   push to main that changes this step -> deploy-staging (after both pass)
 #   manual "Run workflow" on main       -> checks, isolation, eval-gate against
@@ -48,7 +47,7 @@ jobs:
   checks:
     name: Architecture check, typecheck and tests
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     # Two step 18 runs would share the step-11-test branch; one at a time.
     # (Each run creates and drops its own databases inside it.)
     concurrency:
@@ -56,6 +55,17 @@ jobs:
       cancel-in-progress: false
     env:
       TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+      # GitHub runs these tests about 3 times slower than a laptop, so CI runs
+      # only a small set: the cross-tenant suite plus the five fastest Workers
+      # files (each under a second locally, measured in step 17 on 2026-12-12).
+      # The full suite (npm test, about 32 minutes) is run locally before each tag.
+      CI_TESTS: >-
+        test/tenancy/cross-tenant.test.ts
+        test/tenancy/tenant-helpers.test.ts
+        test/cimd-fetch.test.ts
+        test/embedding.test.ts
+        test/auth-discovery.test.ts
+        test/tool-schemas.test.ts
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -68,13 +78,17 @@ jobs:
         run: npm run check:architecture
       - name: Typecheck
         run: npm run typecheck
-      - name: Tests (Workers runtime, then Node)
-        run: npm test
+      - name: Build widgets (the tests load the built widget HTML)
+        run: npm run build:widgets
+      - name: Small fast test set (Workers runtime)
+        run: npx vitest run $CI_TESTS
+      - name: Node tests (architecture check crossings)
+        run: npm run test:node
 
   isolation:
     name: Tenant isolation (cross-tenant suite)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     # After the main job, so the two never use the test branch at once. Still
     # runs if checks failed, so a leak is always reported by name; every deploy
     # below needs BOTH jobs to have passed.

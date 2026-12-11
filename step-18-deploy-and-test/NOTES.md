@@ -48,15 +48,31 @@ I rolled back to the version with the secret, not to `a08e7731`, because a rollb
 ## What is only proven by tests or not run
 
 - **Isolation suite: passed locally**, 4 files, 47 of 47 tests (274 seconds), on the step-11-test branch (`TEST_DATABASE_URL` passed in from step 17's `.dev.vars`, never printed). It ran against the code, not against the staging Worker: no cross-tenant test calls a deployed URL. CI runs it again on every push.
-- **Full test suite not run** (code unchanged from step 17; CI runs it on push).
+- **CI test job runs a small set only.** CI/CD now runs on GitHub, with the Cloudflare secrets set and the GitHub Environment `production` (reviewer approval before a production deploy). The CI test job runs only the architecture check, typecheck, a small fast test set and the cross-tenant test; the full suite (555 tests, about 32 minutes) runs locally.
+- **The isolation suite still does not call a deployed URL:** it tests the code, not the staging or production Worker.
 - **`npm run evals` not run** (no Anthropic API credits); the eval gate is untested.
-- **CI/CD not run yet:** the deploy jobs need `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, and production needs the `production` Environment. The YAML was only checked to parse.
 - **Staging queues and Workflow not exercised:** no import, event or report has run on staging yet. The consumers accept the staging queue names only by reading the code (no test sends a staging-named batch).
-- **Cross-client test plan not run yet** (`TEST-PLAN.md` is empty): no signed-in call has been made to either step 18 Worker.
+- **Cross-client test plan run on the production Worker** in claude.ai and ChatGPT (results in `TEST-PLAN.md`, `claude.png` and `chatgpt.png`). Claude Desktop was not tested (claude.ai was used instead). **Staging was not tested in the clients.**
 - **Gradual rollout** (`wrangler versions deploy` with percentages) is documented, not practised.
 
-Practice:
+## Live tests
 
-What I learned:
-What was hard and how I got past it:
-What I will learn next on my own:
+The cross-client test plan (`TEST-PLAN.md`, 24 checks) was run on 2026-12-12 against production version `c93195c0-f6dc-45fb-86ee-2d0a7dcefc1c`. claude.ai: 17 pass, 6 partial, 1 n/a. ChatGPT: 19 pass (2 of them limited: settings read only, members list only), 2 partial, 2 not run, 1 n/a. Claude Desktop was not tested.
+
+Partial, not run and n/a, from `TEST-PLAN.md`:
+
+- **7 Schema** (claude.ai partial): Claude answered from `describe_schema` instead of calling `compare_designs`, the same as step 17's E30; ChatGPT used `compare_designs`.
+- **13 Bulk import** (both partial): the tool works, but my test row had no date, so it was rejected.
+- **17 Webhooks** (claude.ai partial, ChatGPT not run): the server refused `example.com` because it does not echo the verification challenge, which is expected.
+- **18 Settings** (ChatGPT read only): update and revert were tested in Claude.
+- **19 Members** (claude.ai partial, ChatGPT list only): the invite worked in Claude, but there is no tool to remove a pending invite.
+- **21 Refused request** (n/a in both): there is no staff user; an unknown report and another company's data were refused instead (`claude.png`, `chatgpt.png`).
+- **23 Rate limit** (claude.ai partial, ChatGPT not run): 30 `list_orders` calls in a row did not hit the limit; the limit is covered by the automated tests.
+- **24 Other company** (both partial): the two accounts are different companies, and the policy, order SO-10371 and the playbook appear only in the company where they were added.
+
+The write tests made real changes in the two test companies: test orders, a year-end sales report, a monthly alert threshold of 2,000,000 PKR, a discount policy document, a playbook term, and one pending test invite that expires on 2026-12-13.
+
+
+**What I learned**: How to run a staging and a production copy of the same server, and how to roll back to an older version in one command.
+**What was hard and how I got past it**: The free plan had no space for new databases, so staging and production share them; I kept everything else separate and wrote down this limit honestly.
+**What I will learn next on my own**: How to move this step to the cf CLI and use a real custom domain.
