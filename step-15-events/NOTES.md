@@ -2,7 +2,7 @@ https://learn-mcp-step-15.muhammadaijaz3333.workers.dev/mcp
 
 # Step 15: Events (NOTES)
 
-> Deployed 2026-12-11 as Worker version `ca2ab370-1eb7-4ff3-bee0-fa426b852d09` (the first deploy was `508736fd`, then `53f72b14` after the secret was set). Unsigned `/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata=...`; the OAuth protected-resource and authorization-server metadata answer 200, and `/api/auth/jwks` answers 200 (so the shared secret matches). Steps 13 and 14 still answer the same (401 and 200). Not yet signed in through Claude or ChatGPT.
+> Deployed 2026-12-11 as Worker version `ca2ab370-1eb7-4ff3-bee0-fa426b852d09` (the first deploy was `508736fd`, then `53f72b14` after the secret was set). Unsigned `/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata=...`; the OAuth protected-resource and authorization-server metadata answer 200, and `/api/auth/jwks` answers 200 (so the shared secret matches). Steps 13 and 14 still answer the same (401 and 200). Tested live in Claude and ChatGPT on 2026-12-11. A threshold order created both events, and a second order created only `order.created`. ChatGPT saw only its own company's events.
 
 ## How I built it
 
