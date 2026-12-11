@@ -1,0 +1,30 @@
+# Copy this file to .dev.vars for local development. .dev.vars is git-ignored.
+# Generate a secret with:  node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# In production, set the secret with:  npx wrangler secret put BETTER_AUTH_SECRET
+
+# Local origin of `npm run dev`. Overrides the deployed URL in wrangler.jsonc.
+BETTER_AUTH_URL=http://localhost:8787
+# Signs cookies and OAuth queries, and encrypts the JWT signing keys. 32+ random bytes.
+# Step 11: also the root of the key that seals clear_draft and submit_draft
+# confirmations (src/confirm.ts derives its own key from it with HKDF), so no
+# extra secret is needed. Use a NEW value for step 12, never step 11's.
+BETTER_AUTH_SECRET=replace-with-a-long-random-value
+# No DATABASE_URL: the Worker reaches Neon only through the HYPERDRIVE binding.
+# For `npm run dev`, set CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+# in .env instead (see .env.example).
+
+# The UserState Durable Object (USER_STATE) needs no variable: wrangler.jsonc
+# binds it, and `npm run dev` and `npm test` run it locally.
+# Step 12: the order-imports queues need no variable either. wrangler.jsonc
+# binds ORDER_IMPORTS (producer) and both consumers; `npm run dev` runs a local
+# queue, and the tests hand messages to the queue() handler themselves.
+
+# Neon, the EMPTY step-11-test branch that exists only for `npm test`, as its
+# OWNER role (neondb_owner, which has CREATEDB and CREATEROLE). Each run creates
+# its own database there, migrates it, gives the stockroom_app role a random
+# password for the run, and drops the database at the end. The tests refuse
+# this URL if it has the same endpoint as any other database URL here or in
+# .env, if its host names step-11, dev, main or prod, or if its database has tables.
+# Step 12 REUSES step 11's test branch (the Neon project is at its 10-branch
+# limit): copy the same TEST_DATABASE_URL as in step 11's .dev.vars.
+TEST_DATABASE_URL=postgresql://user:password@ep-example-test.region.aws.neon.tech/neondb?sslmode=verify-full

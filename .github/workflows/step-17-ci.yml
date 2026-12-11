@@ -1,0 +1,73 @@
+# Step 17: on every push, step 17's architecture check, typecheck and tests,
+# with the cross-tenant (isolation) suite as its own named job, so a tenant
+# leak shows up by name in the checks list.
+#
+# The database tests run on the empty step-11-test Neon branch. Its connection
+# string is the repository secret TEST_DATABASE_URL (Settings -> Secrets and
+# variables -> Actions); no value is in this file. Each run creates its own
+# databases inside that branch and drops them at the end.
+name: step-17 CI
+
+on:
+  push:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-ci.yml"
+  pull_request:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-ci.yml"
+
+permissions:
+  contents: read
+
+# Two runs at once would share the test branch; let one finish first.
+concurrency:
+  group: step-17-neon-test-branch
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: step-17-testing-and-observability
+
+jobs:
+  checks:
+    name: Architecture check, typecheck and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - run: npm ci
+      - name: Architecture check (ARCHITECTURE.md)
+        run: npm run check:architecture
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Tests (Workers runtime, then Node)
+        run: npm test
+
+  isolation:
+    name: Tenant isolation (cross-tenant suite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # After the main job, so the two never use the test branch at once.
+    needs: checks
+    if: ${{ always() }}
+    env:
+      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - run: npm ci
+      - name: Cross-tenant and row-level security tests
+        run: npm run test:isolation
