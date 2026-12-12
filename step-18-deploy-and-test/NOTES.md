@@ -2,7 +2,7 @@ https://learn-mcp-step-18.muhammadaijaz3333.workers.dev/mcp
 
 # Step 18: Deploy and test
 
-Project defence:
+Project defence: https://youtu.be/UdUaB9w7F1M
 
 ## How it was built
 
@@ -35,7 +35,7 @@ I rolled back to the version with the secret, not to `a08e7731`, because a rollb
 
 ## Shared resources and deviations
 
-- **D1 and Neon are shared between staging and production.** Both environments bind the same D1 database (`learn-mcp-step-13-auth`, shared with steps 13 to 17) and the same Hyperdrive configs (`learn-mcp-step-11` on the Neon step-11 branch, and `learn-mcp-step-10-enterprise`). So users, companies, sign-in data and all business data (orders, settings in Neon, imports, reports, events, audit log) are the same in both. **This does not meet the README's "no tenant data or settings are shared between environments" checklist line.** Why: the free plan's 10 D1 databases, 10 Hyperdrive configs and 10 Neon branches are all used by earlier steps, which must stay live while they are graded; I followed a colleague's advice to reuse them, and only additive migrations are allowed (none in this step). What is separate: KV settings cache, queues and dead-letter queues, the Workflow, Durable Objects, the rate-limit namespace, the Worker and its secret. A write tested on staging is a real write to the shared data, so staging tests use a test company.
+- **D1 and Neon are shared between staging and production.** Both environments bind the same D1 database (`learn-mcp-step-13-auth`, shared with steps 13 to 17) and the same Hyperdrive configs (`learn-mcp-step-11` on the Neon step-11 branch, and `learn-mcp-step-10-enterprise`). So users, companies, sign-in data and all business data (orders, settings in Neon, imports, reports, events, audit log) are the same in both. **This does not meet the README's "no tenant data or settings are shared between environments" checklist line.** Why: the free plan's 10 D1 databases, 10 Hyperdrive configs and 10 Neon branches are all used by earlier steps, which must stay live while they are graded; I chose to reuse them because the free plan has no free slots left, and only additive migrations are allowed (none in this step). What is separate: KV settings cache, queues and dead-letter queues, the Workflow, Durable Objects, the rate-limit namespace, the Worker and its secret. A write tested on staging is a real write to the shared data, so staging tests use a test company.
 - **No custom domain** (see above).
 - **Eval gate skipped without an API key:** `ANTHROPIC_API_KEY` is not set in GitHub, so the gate will skip with a notice until it is.
 - **Wrangler instead of `cf`:** no `cf build` / `cf deploy --prebuilt`; CI builds and deploys in one job (see `RELEASE.md`).
@@ -58,18 +58,20 @@ I rolled back to the version with the secret, not to `a08e7731`, because a rollb
 
 ## Live tests
 
-The cross-client test plan (`TEST-PLAN.md`, 24 checks) was run on 2026-12-12 against production version `c93195c0-f6dc-45fb-86ee-2d0a7dcefc1c`. claude.ai: 17 pass, 6 partial, 1 n/a. ChatGPT: 19 pass (2 of them limited: settings read only, members list only), 2 partial, 2 not run, 1 n/a. Claude Desktop was not tested.
+The cross-client test plan (`TEST-PLAN.md`, 24 checks) was run on 2026-12-12 against production version `c93195c0-f6dc-45fb-86ee-2d0a7dcefc1c`. claude.ai: 17 pass, 6 partial, 1 n/a. ChatGPT: 19 pass, 3 partial, 2 not run, 0 n/a. Claude Desktop was not tested.
 
 Partial, not run and n/a, from `TEST-PLAN.md`:
 
 - **7 Schema** (claude.ai partial): Claude answered from `describe_schema` instead of calling `compare_designs`, the same as step 17's E30; ChatGPT used `compare_designs`.
 - **13 Bulk import** (both partial): the tool works, but my test row had no date, so it was rejected.
 - **17 Webhooks** (claude.ai partial, ChatGPT not run): the server refused `example.com` because it does not echo the verification challenge, which is expected.
-- **18 Settings** (ChatGPT read only): update and revert were tested in Claude.
-- **19 Members** (claude.ai partial, ChatGPT list only): the invite worked in Claude, but there is no tool to remove a pending invite.
-- **21 Refused request** (n/a in both): there is no staff user; an unknown report and another company's data were refused instead (`claude.png`, `chatgpt.png`).
+- **18 Settings** (ChatGPT partial, read only): update and revert were tested in Claude.
+- **19 Members** (both partial; ChatGPT list only): the invite worked in Claude, but there is no tool to remove a pending invite.
+- **21 Refused request** (claude.ai n/a): there was no staff user in Claude; an unknown report and another company's data were refused instead (`claude.png`). ChatGPT now passes.
 - **23 Rate limit** (claude.ai partial, ChatGPT not run): 30 `list_orders` calls in a row did not hit the limit; the limit is covered by the automated tests.
-- **24 Other company** (both partial): the two accounts are different companies, and the policy, order SO-10371 and the playbook appear only in the company where they were added.
+- **24 Other company** (claude.ai partial): the two accounts are different companies, and the policy, order SO-10371 and the playbook appear only in the company where they were added. ChatGPT now passes.
+
+The member-role test (check 21) needed a second account's email marked verified by the admin script (`npm run admin:verify-email`); that account stays a member of the test company. Member-role refusals (403) are shown in member-role-test.png.
 
 The write tests made real changes in the two test companies: test orders, a year-end sales report, a monthly alert threshold of 2,000,000 PKR, a discount policy document, a playbook term, and one pending test invite that expires on 2026-12-13.
 
