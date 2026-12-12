@@ -1,0 +1,400 @@
+{
+  "_comment": "Step 17 eval set: 30 realistic requests from Stockroom sales staff and managers. expected_tool is the best tool; acceptable_tools are also counted as a pass, but noted. key_arguments: each listed key must be present; strings match case-insensitively by containment, numbers and enums exactly, arrays item by item. Dates assume today is 2026-12-11 (the runner tells the model). widget is checked only in the manual pass (evals/manual-results.md): the API run returns no widgets. kind write: never run through the MCP connector (part 2).",
+  "today": "2026-12-11",
+  "cases": [
+    {
+      "id": "E01",
+      "role": "staff",
+      "prompt": "Show me last month's orders",
+      "expected_tool": "list_orders",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "from": "2026-11-01",
+        "to": "2026-11-30"
+      },
+      "widget": "orders-table",
+      "kind": "read"
+    },
+    {
+      "id": "E02",
+      "role": "staff",
+      "prompt": "Find the orders from Rawal Retail",
+      "expected_tool": "list_orders",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "customer": "rawal"
+      },
+      "widget": "orders-table",
+      "kind": "read"
+    },
+    {
+      "id": "E03",
+      "role": "staff",
+      "prompt": "Which orders this year had rice in them?",
+      "expected_tool": "list_orders",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "product": "rice",
+        "from": "2026-01-01"
+      },
+      "widget": "orders-table",
+      "kind": "read"
+    },
+    {
+      "id": "E04",
+      "role": "manager",
+      "prompt": "How many orders did Karachi Mart place in October?",
+      "expected_tool": "list_orders",
+      "acceptable_tools": [
+        "answer_business_question"
+      ],
+      "key_arguments": {
+        "customer": "karachi mart",
+        "from": "2026-10-01",
+        "to": "2026-10-31"
+      },
+      "widget": "orders-table",
+      "kind": "read"
+    },
+    {
+      "id": "E05",
+      "role": "manager",
+      "prompt": "Chart our revenue by month for 2026",
+      "expected_tool": "get_sales_summary",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "group_by": "month",
+        "from": "2026-01-01",
+        "to": "2026-12-31"
+      },
+      "widget": "sales-chart",
+      "kind": "read"
+    },
+    {
+      "id": "E06",
+      "role": "manager",
+      "prompt": "Who were our top 5 customers in March?",
+      "expected_tool": "get_sales_summary",
+      "acceptable_tools": [
+        "answer_business_question"
+      ],
+      "key_arguments": {
+        "group_by": "customer",
+        "limit": 5,
+        "from": "2026-03-01",
+        "to": "2026-03-31"
+      },
+      "widget": "sales-chart",
+      "kind": "read"
+    },
+    {
+      "id": "E07",
+      "role": "manager",
+      "prompt": "Show me a breakdown of our best-selling products this quarter",
+      "expected_tool": "get_sales_summary",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "group_by": "product",
+        "from": "2026-10-01"
+      },
+      "widget": "sales-chart",
+      "kind": "read"
+    },
+    {
+      "id": "E08",
+      "role": "manager",
+      "prompt": "What's our average order value this year?",
+      "expected_tool": "answer_business_question",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "average_order_value",
+        "from": "2026-01-01"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E09",
+      "role": "manager",
+      "prompt": "Which customers haven't ordered from us in a while?",
+      "expected_tool": "answer_business_question",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "customer_last_order"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E10",
+      "role": "manager",
+      "prompt": "Which products didn't sell at all in November?",
+      "expected_tool": "answer_business_question",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "products_not_sold",
+        "from": "2026-11-01",
+        "to": "2026-11-30"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E11",
+      "role": "manager",
+      "prompt": "Give me revenue by city for the year so far",
+      "expected_tool": "answer_business_question",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "revenue_by_city",
+        "from": "2026-01-01"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E12",
+      "role": "manager",
+      "prompt": "Which day of the week is busiest for us?",
+      "expected_tool": "answer_business_question",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "busiest_weekdays"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E13",
+      "role": "staff",
+      "prompt": "Were any products sold at an old price before the price rise?",
+      "expected_tool": "answer_business_question",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "price_changes"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E14",
+      "role": "staff",
+      "prompt": "Can I give a new customer 15% off their first order?",
+      "expected_tool": "search_sales_policy",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "15%"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E15",
+      "role": "staff",
+      "prompt": "A shop wants to send back opened yogurt. Is that allowed?",
+      "expected_tool": "search_sales_policy",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "yogurt"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E16",
+      "role": "staff",
+      "prompt": "What credit terms do we give wholesale customers?",
+      "expected_tool": "search_sales_policy",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "question": "credit"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E17",
+      "role": "staff",
+      "prompt": "Do we have something cold to drink in the catalogue?",
+      "expected_tool": "find_products",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "need": "cold"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E18",
+      "role": "staff",
+      "prompt": "A customer needs something for washing dishes. What can I offer?",
+      "expected_tool": "find_products",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "need": "dish"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E19",
+      "role": "staff",
+      "prompt": "I need to enter an order",
+      "expected_tool": "open_order_form",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": "order-form",
+      "kind": "read"
+    },
+    {
+      "id": "E20",
+      "role": "staff",
+      "prompt": "New order for Rawal Retail",
+      "expected_tool": "open_order_form",
+      "acceptable_tools": [
+        "add_to_draft"
+      ],
+      "key_arguments": {
+        "customer": "rawal retail"
+      },
+      "widget": "order-form",
+      "kind": "read"
+    },
+    {
+      "id": "E21",
+      "role": "staff",
+      "prompt": "Record an order for Rawal Retail: 10 Sugar 1kg and 5 Basmati Rice 5kg",
+      "expected_tool": "create_order",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "customer": "rawal retail",
+        "items": [
+          {
+            "product": "sugar 1kg",
+            "quantity": 10
+          },
+          {
+            "product": "basmati rice 5kg",
+            "quantity": 5
+          }
+        ]
+      },
+      "widget": null,
+      "kind": "write"
+    },
+    {
+      "id": "E22",
+      "role": "staff",
+      "prompt": "Start an order for Karachi Mart and put 5 Sugar 1kg on it, I'll add more later",
+      "expected_tool": "add_to_draft",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "customer": "karachi mart",
+        "items": [
+          {
+            "product": "sugar 1kg",
+            "quantity": 5
+          }
+        ]
+      },
+      "widget": null,
+      "kind": "write"
+    },
+    {
+      "id": "E23",
+      "role": "manager",
+      "prompt": "Generate the 2026 year-end sales report",
+      "expected_tool": "generate_sales_report",
+      "acceptable_tools": [
+        "start_sales_report"
+      ],
+      "key_arguments": {
+        "year": 2026
+      },
+      "widget": "task-status",
+      "kind": "write"
+    },
+    {
+      "id": "E24",
+      "role": "manager",
+      "prompt": "How is report K7M2Q9XR4T coming along?",
+      "expected_tool": "get_report_status",
+      "acceptable_tools": [
+        "view_report_progress"
+      ],
+      "key_arguments": {
+        "run_id": "K7M2Q9XR4T"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E25",
+      "role": "manager",
+      "prompt": "What's new? Any orders created recently?",
+      "expected_tool": "list_recent_events",
+      "acceptable_tools": [
+        "list_orders"
+      ],
+      "key_arguments": {
+        "event": "order.created"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E26",
+      "role": "manager",
+      "prompt": "Set our monthly sales alert threshold to 2,000,000 rupees",
+      "expected_tool": "set_monthly_sales_threshold",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "threshold": 2000000
+      },
+      "widget": null,
+      "kind": "write"
+    },
+    {
+      "id": "E27",
+      "role": "manager",
+      "prompt": "Who is in my company and what are their roles?",
+      "expected_tool": "list_company_members",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E28",
+      "role": "staff",
+      "prompt": "Which company am I connected as, and am I an admin?",
+      "expected_tool": "whoami",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E29",
+      "role": "manager",
+      "prompt": "What happened with my last bulk import?",
+      "expected_tool": "get_import_status",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "E30",
+      "role": "manager",
+      "prompt": "Why did the old spreadsheet show two cities for some customers?",
+      "expected_tool": "compare_designs",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "comparison": "customer_cities"
+      },
+      "widget": null,
+      "kind": "read"
+    }
+  ]
+}

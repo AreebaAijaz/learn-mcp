@@ -1,0 +1,8 @@
+{
+  "description": "Search by words beside search by meaning (step 8, prompt 7): product questions that use the catalog's size codes rather than words. npm run eval:retrieval compares meaning, words and both merged on these.",
+  "questions": [
+    { "id": "p1", "query": "Do we have the 950g pack?", "expect": "Black Tea 950g" },
+    { "id": "p2", "query": "price of 1.5L x6", "expect": "Mineral Water 1.5L x6" },
+    { "id": "p3", "query": "is the 12pk in stock", "expect": "Chocolate Biscuits 12pk" }
+  ]
+}
