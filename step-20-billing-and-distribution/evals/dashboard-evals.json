@@ -1,0 +1,146 @@
+{
+  "comment": "Step 19 dashboard evals: 20 realistic prompts, each with the tool(s) the model should call and the widget(s) it should show. Run each in a NEW chat in claude.ai (or Claude Desktop) and in ChatGPT with the learn-mcp-step-20 connector on, and record the result in evals/dashboard-manual-results.md. Where two tools are listed, both should be called (in that order). 'none (text)' means no widget is expected.",
+  "server": "https://learn-mcp-step-20.muhammadaijaz3333.workers.dev/mcp",
+  "cases": [
+    {
+      "id": "D01",
+      "prompt": "How did we do last quarter?",
+      "expected_tool": "get_kpi_summary + get_sales_summary",
+      "expected_widget": "KPI cards (kpi-card) + Sales chart (sales-chart)",
+      "intent": "Last quarter's sales"
+    },
+    {
+      "id": "D02",
+      "prompt": "Give me a quick overview of last month's numbers.",
+      "expected_tool": "get_kpi_summary",
+      "expected_widget": "KPI cards (kpi-card)",
+      "intent": "Last quarter's sales / overview"
+    },
+    {
+      "id": "D03",
+      "prompt": "Who are our top 5 customers this year?",
+      "expected_tool": "get_sales_summary",
+      "expected_widget": "Sales chart (sales-chart)",
+      "intent": "Top customers"
+    },
+    {
+      "id": "D04",
+      "prompt": "Which customers spent the most in March?",
+      "expected_tool": "get_sales_summary",
+      "expected_widget": "Sales chart (sales-chart)",
+      "intent": "Top customers"
+    },
+    {
+      "id": "D05",
+      "prompt": "Show me the orders we got this week.",
+      "expected_tool": "list_orders",
+      "expected_widget": "Orders table (orders-table)",
+      "intent": "Orders this week"
+    },
+    {
+      "id": "D06",
+      "prompt": "List every order from Rawal Retail since January.",
+      "expected_tool": "list_orders",
+      "expected_widget": "Orders table (orders-table)",
+      "intent": "Orders this week (filtered)"
+    },
+    {
+      "id": "D07",
+      "prompt": "What will sales look like over the next three months?",
+      "expected_tool": "get_sales_forecast",
+      "expected_widget": "Sales forecast (sales-forecast)",
+      "intent": "Sales forecast"
+    },
+    {
+      "id": "D08",
+      "prompt": "Can you project next month's revenue for planning?",
+      "expected_tool": "get_sales_forecast",
+      "expected_widget": "Sales forecast (sales-forecast)",
+      "intent": "Sales forecast"
+    },
+    {
+      "id": "D09",
+      "prompt": "What are our best-selling products?",
+      "expected_tool": "get_sales_summary",
+      "expected_widget": "Sales chart (sales-chart)",
+      "intent": "Best-selling products"
+    },
+    {
+      "id": "D10",
+      "prompt": "Which product brought in the most money last quarter?",
+      "expected_tool": "get_sales_summary",
+      "expected_widget": "Sales chart (sales-chart)",
+      "intent": "Best-selling products"
+    },
+    {
+      "id": "D11",
+      "prompt": "Which city is performing worst for us?",
+      "expected_tool": "get_city_performance",
+      "expected_widget": "Sales by city (city-performance)",
+      "intent": "Low-performing city"
+    },
+    {
+      "id": "D12",
+      "prompt": "Where are our sales strongest by city this year?",
+      "expected_tool": "get_city_performance",
+      "expected_widget": "Sales by city (city-performance)",
+      "intent": "Low-performing city (highest_first)"
+    },
+    {
+      "id": "D13",
+      "prompt": "I need to enter a new order for Lahore Mart.",
+      "expected_tool": "open_order_form",
+      "expected_widget": "Order form (order-form)",
+      "intent": "Order form"
+    },
+    {
+      "id": "D14",
+      "prompt": "Open the order form with 10 bags of Sugar 1kg for Rawal Retail.",
+      "expected_tool": "open_order_form",
+      "expected_widget": "Order form (order-form)",
+      "intent": "Order form (prefilled)"
+    },
+    {
+      "id": "D15",
+      "prompt": "How is my sales report doing? The run code is the one you gave me earlier.",
+      "expected_tool": "view_report_progress",
+      "expected_widget": "Report progress (task-status)",
+      "intent": "Report progress"
+    },
+    {
+      "id": "D16",
+      "prompt": "Build this year's sales report and show me its progress.",
+      "expected_tool": "generate_sales_report",
+      "expected_widget": "Report progress (task-status)",
+      "intent": "Report progress (start)"
+    },
+    {
+      "id": "D17",
+      "prompt": "How did March compare with February?",
+      "expected_tool": "get_kpi_summary",
+      "expected_widget": "KPI cards (kpi-card)",
+      "intent": "Month vs month"
+    },
+    {
+      "id": "D18",
+      "prompt": "Compare this March with January: revenue and orders.",
+      "expected_tool": "get_kpi_summary",
+      "expected_widget": "KPI cards (kpi-card)",
+      "intent": "Month vs month (compare_from/compare_to)"
+    },
+    {
+      "id": "D19",
+      "prompt": "When does our fiscal year start, and what counts as a large order?",
+      "expected_tool": "get_company_settings",
+      "expected_widget": "none (text)",
+      "intent": "Company settings"
+    },
+    {
+      "id": "D20",
+      "prompt": "Show me a sales dashboard for this month: the key numbers and the trend.",
+      "expected_tool": "get_kpi_summary + get_sales_summary",
+      "expected_widget": "KPI cards (kpi-card) + Sales chart (sales-chart)",
+      "intent": "Last quarter's sales (composed)"
+    }
+  ]
+}

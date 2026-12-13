@@ -1,0 +1,21 @@
+{
+  "description": "The retrieval question set (book lesson 19.16): six questions per company, five the policies answer and one they don't. Each names the rule that must come back in the top three, or \"abstain\". Run: npm run eval:retrieval.",
+  "companies": {
+    "karakoram": "policies/karakoram",
+    "ravi": "policies/ravi"
+  },
+  "questions": [
+    { "id": "k1", "company": "karakoram", "question": "Can I give a new customer 15% off their first order?", "expect": { "document": "discounts.md", "line": 6 } },
+    { "id": "k2", "company": "karakoram", "question": "What is the biggest discount we can ever give?", "expect": { "document": "discounts.md", "line": 5 } },
+    { "id": "k3", "company": "karakoram", "question": "Can a shop send back yogurt that went off before it arrived?", "expect": { "document": "returns.md", "line": 5 } },
+    { "id": "k4", "company": "karakoram", "question": "How long does a trade customer have to pay an invoice?", "expect": { "document": "credit-terms.md", "line": 3 } },
+    { "id": "k5", "company": "karakoram", "question": "What happens if a customer still hasn't paid after 45 days?", "expect": { "document": "credit-terms.md", "line": 6 } },
+    { "id": "k6", "company": "karakoram", "question": "Where is the nearest petrol pump to the warehouse?", "expect": "abstain" },
+    { "id": "r1", "company": "ravi", "question": "Can I give a new customer a discount on their first purchase?", "expect": { "document": "discounts.md", "line": 6 } },
+    { "id": "r2", "company": "ravi", "question": "What is the biggest discount we can ever give?", "expect": { "document": "discounts.md", "line": 5 } },
+    { "id": "r3", "company": "ravi", "question": "A customer wants to return a pack of milk. Is that allowed?", "expect": { "document": "returns.md", "line": 5 } },
+    { "id": "r4", "company": "ravi", "question": "Can a business customer buy on credit and pay later?", "expect": { "document": "credit-terms.md", "line": 4 } },
+    { "id": "r5", "company": "ravi", "question": "What is the credit limit for a business account?", "expect": { "document": "credit-terms.md", "line": 5 } },
+    { "id": "r6", "company": "ravi", "question": "What colour should we paint the storefront sign?", "expect": "abstain" }
+  ]
+}
