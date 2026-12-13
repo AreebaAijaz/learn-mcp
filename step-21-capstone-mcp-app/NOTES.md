@@ -88,9 +88,31 @@ Boundaries are enforced by `scripts/check-architecture.sh` (ARCHITECTURE.md); th
 - **Staging shares production's bindings.** `env.staging` (Worker `learn-mcp-step-21-staging`) has its own URL, auth URL and rate-limit namespace, but the same D1, Hyperdrive and Neon. It tests the code and the deploy, not a separate copy of the data: only test there with the two sample companies, and only the eval set's write cases.
 - **CI is minimal.** It runs the architecture check, the typecheck and the Node tests; the Workers tests need the Neon test branch, so they run by hand before a release (below).
 
-## Evaluation
+## Evaluation results
 
-<!-- Fill in from evals/inventory-manual-results.md and the automated run. -->
+The 25 prompts in `evals/inventory-evals.json` were run live on 2026-12-13. Every row is in `evals/inventory-manual-results.md`.
+
+| Client | Pass | Partial | Right tool, write not completed | Fail |
+| --- | --- | --- | --- | --- |
+| Claude (Sonnet 5.5, claude.ai) | 24 | 1 (I11) | 0 | 0 |
+| ChatGPT (plugin "Stockroom Step 21") | 21 | 0 | 4 (I18, I19, I20, I22) | 0 |
+
+Both clients chose the right tool in all 25 cases.
+
+- **I11 (Claude, partial):** "I need to reorder whatever is low, show me the reorder form" loaded the weekly-reorder-review skill. Claude answered with a text plan instead of opening the reorder form. I13 took the same skill-led path (a stock table and a text plan) and was still marked a pass.
+- **I18, I19, I20, I22 (ChatGPT):** ChatGPT called the right write tool, then waited on its own "Allow once" permission prompt, which was denied or left unapproved. That prompt is ChatGPT's control, not the server's.
+
+## Live tests
+
+- **When and where:** 2026-12-13, production only (https://learn-mcp-step-21.muhammadaijaz3333.workers.dev/mcp). Staging was not used, because it shares production's bindings and data.
+- **Clients:** Claude Sonnet 5.5 on claude.ai, and the ChatGPT plugin "Stockroom Step 21".
+- **Companies:** Claude ran on company A (electrical wholesaler, Lahore). ChatGPT ran on its own company B (grocery wholesaler, Karachi). The ChatGPT prompts for I07, I08, I10, I12, I14, I15, I20, I21 and I22 were adapted to grocery items. I02 was kept as-is and correctly found nothing, because company B has no breakers.
+- **Role:** both clients ran as manager only. Staff denials were not tested live; the automated tests cover them (`test/inventory-tools.test.ts`, `test/tenancy/tenant-context.test.ts`).
+- **Destructive and negative writes:** each one stopped at the server's confirmation form (Claude) or at ChatGPT's permission prompt, and was declined or left unapproved. Not applied: in Claude, cancel PO 2, LED-TUBE-4 −3 and MCB-32A −5; in ChatGPT, cancel PO 9, approve PO 6, SALT-800G −3 and CHILLI-1KG −5.
+- **Data the tests changed:**
+  - Company A: PO 8 created (draft), PO 3 approved, SW-1G-WHT +2 (49 to 51).
+  - Company B: PO 9 created (draft), SALT-800G +2 (50 to 52).
+- **Screenshots:** `claude.png` and `chatgpt.png` in this folder.
 
 ## Setup for a new client
 
@@ -147,9 +169,13 @@ What it costs to run, per client:
 
 The rest of the price is support (a few hours a month: new suppliers, playbook changes, questions), small fixes, and margin. A client who wants a dedicated database or SSO is quoted separately.
 
-## Practice
 
 ## Required reading
+Read:
+Sell the work, not the software
+How AI-native firms change whole industries
+Starting an AI-native services firm
+The numbers and the risks
 
 ## Defence and demo videos
 
@@ -158,6 +184,7 @@ The rest of the price is support (a few hours a month: new suppliers, playbook c
 
 ## Reflection
 
-- What I learned:
-- What was hard and how I got past it:
-- What I will learn next on my own:
+- What I learned: Stock should never be saved as a number. It is the sum of a ledger of movements (receipts, sales, adjustments), so every change is traceable and nothing is edited after the fact.
+- What was hard and how I got past it: My new products table clashed with the existing public.products from the sales steps. A separate schema solved it.
+- What I will learn next on my own: How to give staging its own database, so tests never touch real client data.
+
