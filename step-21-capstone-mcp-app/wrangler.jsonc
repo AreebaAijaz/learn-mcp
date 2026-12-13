@@ -1,0 +1,79 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Step 21: Stockroom Inventory, the capstone. Two environments:
+	//   production  learn-mcp-step-21          npm run deploy:production (top level)
+	//   staging     learn-mcp-step-21-staging  npm run deploy:staging    (env.staging)
+	//
+	// DEVIATIONS (NOTES.md, "Deviations"):
+	//   - Still wrangler.jsonc + `wrangler deploy`, not cf + cloudflare.config.ts.
+	//   - D1, both Hyperdrive configs and so the Neon branch are SHARED with steps
+	//     13 to 20: the free plan's D1 (10), Hyperdrive (10) and Neon branch (10)
+	//     slots are all used. Step 21's migration (0021_inventory) is additive only:
+	//     a new `inventory` schema the earlier steps never touch.
+	//   - STAGING SHARES PRODUCTION'S BINDINGS (the same D1 and Hyperdrive), for the
+	//     same reason. So staging is a separate Worker and URL for testing a release
+	//     before production, NOT a separate copy of the data: a write in staging
+	//     is a write in production's database. Test staging with the sample
+	//     companies only. A paying client would get its own D1, Neon branch and
+	//     Hyperdrive config for staging (NOTES.md, setup for a new client).
+	//
+	// Left out on purpose (NOTES.md, extras left out): no KV, Durable Objects,
+	// Queues, Workflows or Workers AI. Every piece of state lives in Neon.
+	// No secret is in this file: BETTER_AUTH_SECRET is set with `npm run set-auth-secret`.
+	"name": "learn-mcp-step-21",
+	"main": "src/index.ts",
+	// Today's date in UTC. Node.js compatibility is on by default from 2026-08-04.
+	"compatibility_date": "2026-12-13",
+	// Bundle the skill files (skills/**/*.md) into the Worker as text (src/skills.ts).
+	"rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
+	// Workers Logs (the one JSON line per tool call from src/guard.ts) and traces.
+	"observability": {
+		"enabled": true,
+		"logs": { "enabled": true, "invocation_logs": true, "head_sampling_rate": 1 },
+		"traces": { "enabled": true, "head_sampling_rate": 1 }
+	},
+	// Only the main workers.dev URL: sign-in and token audience are built from BETTER_AUTH_URL.
+	"workers_dev": true,
+	"preview_urls": false,
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-21.muhammadaijaz3333.workers.dev"
+	},
+	// Better Auth's database (users, companies, members, OAuth clients, signing
+	// keys). SHARED with steps 13 to 20 (see above), so BETTER_AUTH_SECRET must be
+	// the SAME value as theirs: Better Auth encrypts its stored signing keys with it.
+	"d1_databases": [
+		{ "binding": "AUTH_DB", "database_name": "learn-mcp-step-13-auth", "database_id": "aedd26f5-a4a2-488c-a7cc-f6407e3c8ddf" }
+	],
+	// A per-user limit on tool calls (src/index.ts), keyed org:<orgId>:user:<userId>.
+	"ratelimits": [{ "name": "MCP_RATE_LIMIT", "namespace_id": "1021", "simple": { "limit": 120, "period": 60 } }],
+	// Neon, reached ONLY through Hyperdrive, as the connector role stockroom_app.
+	// Caching is OFF on both configs (the cache keys on query text, not on the
+	// company set in the transaction). SHARED: step 11's config (shared tier) and
+	// step 10's enterprise config, kept because the tenant router (src/tenant-router.ts)
+	// still resolves every company's tier; no Inventory company is on the dedicated tier.
+	"hyperdrive": [
+		{ "binding": "HYPERDRIVE", "id": "9f9a81382be449aeb55e69ff8d13cad5" },
+		{ "binding": "HYPERDRIVE_ENTERPRISE", "id": "6bd7cdceb0e346d0b44a7546cc8cb520" }
+	],
+	"env": {
+		"staging": {
+			// Bindings and vars are not inherited by an environment, so each is
+			// repeated here. Same D1 and Hyperdrive as production (see the header).
+			"name": "learn-mcp-step-21-staging",
+			"workers_dev": true,
+			"preview_urls": false,
+			"vars": {
+				"BETTER_AUTH_URL": "https://learn-mcp-step-21-staging.muhammadaijaz3333.workers.dev"
+			},
+			"d1_databases": [
+				{ "binding": "AUTH_DB", "database_name": "learn-mcp-step-13-auth", "database_id": "aedd26f5-a4a2-488c-a7cc-f6407e3c8ddf" }
+			],
+			// Its own rate-limit namespace, so staging traffic never uses production's allowance.
+			"ratelimits": [{ "name": "MCP_RATE_LIMIT", "namespace_id": "1022", "simple": { "limit": 120, "period": 60 } }],
+			"hyperdrive": [
+				{ "binding": "HYPERDRIVE", "id": "9f9a81382be449aeb55e69ff8d13cad5" },
+				{ "binding": "HYPERDRIVE_ENTERPRISE", "id": "6bd7cdceb0e346d0b44a7546cc8cb520" }
+			]
+		}
+	}
+}

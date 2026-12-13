@@ -1,0 +1,58 @@
+# Step 21 (Stockroom Inventory): minimal CI.
+#
+# On every push or pull request that touches this step: the architecture check
+# (ARCHITECTURE.md), the typecheck (Worker and widgets), and the Node tests
+# (the architecture-check crossings and the widget library's escaping test).
+#
+# Deliberately NOT here (NOTES.md, release checklist): the Workers tests, which
+# need the step-11-test Neon branch and take minutes from a GitHub runner, and
+# the deploys, which need Cloudflare secrets. Both run by hand before a release:
+# `npm run test:inventory`, `npm run test:isolation`, then `npm run deploy:staging`
+# and `npm run deploy:production`. No secret is used by this workflow.
+name: step-21 CI
+
+on:
+  push:
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21-ci.yml"
+  pull_request:
+    paths:
+      - "step-21-capstone-mcp-app/**"
+      - ".github/workflows/step-21-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run per branch at a time; a newer push cancels the older run.
+concurrency:
+  group: step-21-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # Every step runs inside the step folder (as fixed in step 18).
+    working-directory: step-21-capstone-mcp-app
+
+jobs:
+  checks:
+    name: Architecture check, typecheck and Node tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-21-capstone-mcp-app/package-lock.json
+      - run: npm ci
+      - name: Architecture check (ARCHITECTURE.md)
+        run: npm run check:architecture
+      - name: Build widgets (the typecheck imports the built widget HTML)
+        run: npm run build:widgets
+      - name: Typecheck (Worker and widgets)
+        run: npm run typecheck
+      - name: Node tests (architecture crossings, widget escaping)
+        run: npm run test:node

@@ -1,0 +1,310 @@
+{
+  "_comment": "Step 21 eval set: 25 realistic requests from Stockroom Inventory staff and managers (company A's sample data: electrical wholesaler). expected_tool is the best tool; acceptable_tools also pass, but are noted. key_arguments: each listed key must be present; strings match case-insensitively by containment, numbers and enums exactly, arrays item by item. widget is the expected screen (stock-table, reorder-form, po-card, kpi-dashboard, or null for text), checked only in the manual pass (evals/inventory-manual-results.md): the API run returns no widgets. kind write: never run through the MCP connector (part 2). Write cases are run by hand only on staging with the sample companies.",
+  "today": "2026-12-13",
+  "cases": [
+    {
+      "id": "I01",
+      "role": "staff",
+      "prompt": "What's running low in the stockroom?",
+      "expected_tool": "get_stock_levels",
+      "acceptable_tools": [
+        "get_inventory_kpis"
+      ],
+      "key_arguments": {
+        "low_only": true
+      },
+      "widget": "stock-table",
+      "kind": "read"
+    },
+    {
+      "id": "I02",
+      "role": "staff",
+      "prompt": "How many 16 amp breakers do we have on hand?",
+      "expected_tool": "get_stock_levels",
+      "acceptable_tools": [
+        "list_products"
+      ],
+      "key_arguments": {
+        "search": "16"
+      },
+      "widget": "stock-table",
+      "kind": "read"
+    },
+    {
+      "id": "I03",
+      "role": "staff",
+      "prompt": "Show me all our stock levels",
+      "expected_tool": "get_stock_levels",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": "stock-table",
+      "kind": "read"
+    },
+    {
+      "id": "I04",
+      "role": "manager",
+      "prompt": "Give me a quick overview of how our inventory is doing",
+      "expected_tool": "get_inventory_kpis",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": "kpi-dashboard",
+      "kind": "read"
+    },
+    {
+      "id": "I05",
+      "role": "manager",
+      "prompt": "What's our total stock worth right now?",
+      "expected_tool": "get_inventory_kpis",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": "kpi-dashboard",
+      "kind": "read"
+    },
+    {
+      "id": "I06",
+      "role": "manager",
+      "prompt": "How many purchase orders are waiting for my approval?",
+      "expected_tool": "get_inventory_kpis",
+      "acceptable_tools": [
+        "list_purchase_orders"
+      ],
+      "key_arguments": {},
+      "widget": "kpi-dashboard",
+      "kind": "read"
+    },
+    {
+      "id": "I07",
+      "role": "staff",
+      "prompt": "What products do we buy from Pak Cables?",
+      "expected_tool": "list_products",
+      "acceptable_tools": [
+        "list_suppliers"
+      ],
+      "key_arguments": {},
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "I08",
+      "role": "staff",
+      "prompt": "What's the unit cost of the 18 watt LED panel?",
+      "expected_tool": "list_products",
+      "acceptable_tools": [
+        "get_stock_levels"
+      ],
+      "key_arguments": {
+        "search": "18"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "I09",
+      "role": "staff",
+      "prompt": "Who are our suppliers and what are their payment terms?",
+      "expected_tool": "list_suppliers",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "I10",
+      "role": "staff",
+      "prompt": "How long does Lahore Fittings take to deliver?",
+      "expected_tool": "list_suppliers",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "I11",
+      "role": "staff",
+      "prompt": "I need to reorder whatever is low, show me the reorder form",
+      "expected_tool": "open_reorder_form",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": "reorder-form",
+      "kind": "read"
+    },
+    {
+      "id": "I12",
+      "role": "staff",
+      "prompt": "Let's restock from Fast Electric Traders",
+      "expected_tool": "open_reorder_form",
+      "acceptable_tools": [
+        "list_suppliers"
+      ],
+      "key_arguments": {},
+      "widget": "reorder-form",
+      "kind": "read"
+    },
+    {
+      "id": "I13",
+      "role": "staff",
+      "prompt": "Prepare purchase orders for everything below the reorder level",
+      "expected_tool": "open_reorder_form",
+      "acceptable_tools": [
+        "get_stock_levels"
+      ],
+      "key_arguments": {},
+      "widget": "reorder-form",
+      "kind": "read"
+    },
+    {
+      "id": "I14",
+      "role": "staff",
+      "prompt": "Create a draft order to supplier 1 for 40 coils of CBL-25-RED",
+      "expected_tool": "create_purchase_order",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "supplier_id": 1,
+        "lines": [
+          {
+            "sku": "cbl-25-red",
+            "quantity": 40
+          }
+        ]
+      },
+      "widget": "po-card",
+      "kind": "write"
+    },
+    {
+      "id": "I15",
+      "role": "manager",
+      "prompt": "Show me purchase order 3",
+      "expected_tool": "get_purchase_order",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "po_id": 3
+      },
+      "widget": "po-card",
+      "kind": "read"
+    },
+    {
+      "id": "I16",
+      "role": "manager",
+      "prompt": "Which purchase orders are still drafts?",
+      "expected_tool": "list_purchase_orders",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "status": "draft"
+      },
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "I17",
+      "role": "manager",
+      "prompt": "What's on order with our suppliers right now?",
+      "expected_tool": "list_purchase_orders",
+      "acceptable_tools": [
+        "get_inventory_kpis"
+      ],
+      "key_arguments": {},
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "I18",
+      "role": "manager",
+      "prompt": "Approve purchase order 3",
+      "expected_tool": "approve_purchase_order",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "po_id": 3
+      },
+      "widget": "po-card",
+      "kind": "write"
+    },
+    {
+      "id": "I19",
+      "role": "manager",
+      "prompt": "Cancel PO 2, we don't need it any more",
+      "expected_tool": "cancel_purchase_order",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "po_id": 2
+      },
+      "widget": "po-card",
+      "kind": "write"
+    },
+    {
+      "id": "I20",
+      "role": "staff",
+      "prompt": "Three LED tubes were damaged in transit, take them off the stock",
+      "expected_tool": "record_stock_adjustment",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "sku": "led-tube-4",
+        "quantity": -3
+      },
+      "widget": null,
+      "kind": "write"
+    },
+    {
+      "id": "I21",
+      "role": "staff",
+      "prompt": "We found 2 boxes of SW-1G-WHT switches in the back room, add them",
+      "expected_tool": "record_stock_adjustment",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "sku": "sw-1g-wht",
+        "quantity": 2
+      },
+      "widget": null,
+      "kind": "write"
+    },
+    {
+      "id": "I22",
+      "role": "staff",
+      "prompt": "The count for MCB-32A is 5 less than the system says, correct it",
+      "expected_tool": "record_stock_adjustment",
+      "acceptable_tools": [],
+      "key_arguments": {
+        "sku": "mcb-32a",
+        "quantity": -5
+      },
+      "widget": null,
+      "kind": "write"
+    },
+    {
+      "id": "I23",
+      "role": "staff",
+      "prompt": "Which company am I signed in to, and can I approve orders?",
+      "expected_tool": "whoami",
+      "acceptable_tools": [],
+      "key_arguments": {},
+      "widget": null,
+      "kind": "read"
+    },
+    {
+      "id": "I24",
+      "role": "manager",
+      "prompt": "Run this week's stock check",
+      "expected_tool": "get_inventory_kpis",
+      "acceptable_tools": [
+        "get_stock_levels",
+        "open_reorder_form"
+      ],
+      "key_arguments": {},
+      "widget": "kpi-dashboard",
+      "kind": "read"
+    },
+    {
+      "id": "I25",
+      "role": "staff",
+      "prompt": "Is anything completely out of stock?",
+      "expected_tool": "get_stock_levels",
+      "acceptable_tools": [
+        "get_inventory_kpis"
+      ],
+      "key_arguments": {
+        "low_only": true
+      },
+      "widget": "stock-table",
+      "kind": "read"
+    }
+  ]
+}
