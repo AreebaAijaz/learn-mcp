@@ -42,9 +42,9 @@ Boundaries are enforced by `scripts/check-architecture.sh` (ARCHITECTURE.md); th
 | 5 | Negative adjustment and cancel confirmed (form elicitation + two-call fallback) | Core | `src/server.ts`, `src/confirm.ts` |
 | 6 | Widgets chosen from intent: stock table, reorder form, PO card, KPI dashboard | Core | `widgets/*.tsx`, `src/widgets.ts` |
 | 7 | Threat model, token audience, least privilege, injection test, cross-tenant tests | Core | SECURITY.md, `test/inventory-*.test.ts` |
-| 8 | Unit and integration tests, 25 evals, blank manual table, structured logs | Core | `test/`, `evals/`, `src/guard.ts` |
+| 8 | Unit and integration tests, 25 evals with live results, structured logs | Core | `test/`, `evals/`, `src/guard.ts` |
 | 9 | Staging and production, CI, release checklist with rollback | Core | `wrangler.jsonc`, `.github/workflows/step-21-ci.yml`, below |
-| 10 | Monthly price with the costs behind it | Core | Below, and CLIENT.md |
+| 10 | Monthly price with the costs behind it | Core | Below (and in CLIENT.md after the client interview) |
 | 11 | Skill `weekly-reorder-review` + per-company `reorder-playbook` | Extra 1 | `skills/`, `src/skills.ts`, `src/playbook.ts` |
 | 12 | Resources (supplier terms, product catalog) and prompts (`weekly_stock_check`, `prepare_reorder`) | Extra 2 | `src/resources.ts`, `src/prompts.ts` |
 | 13 | Directory submission pack | Extra 3 | DISTRIBUTION.md |
@@ -169,22 +169,20 @@ What it costs to run, per client:
 
 The rest of the price is support (a few hours a month: new suppliers, playbook changes, questions), small fixes, and margin. A client who wants a dedicated database or SSO is quoted separately.
 
+## Client validation
+
+Not done yet. `CLIENT.md` is a template with the sections the step asks for (discovery notes, one-page proposal, price, demo feedback and five acceptance tests). No interview has taken place, so nothing in it is filled in, and no client answers or results are invented. It will be completed after a real interview and demo with a wholesaler, and then this section will link the results.
 
 ## Required reading
-Read:
-Sell the work, not the software
-How AI-native firms change whole industries
-Starting an AI-native services firm
-The numbers and the risks
+The reading says software and SaaS are not dead, but the shift is to upgrade: instead of selling an app that customers manage themselves, sell an end-to-end service that does the work and delivers the result. I would first try to sell my MCP Stock Inventory Management app, as a service, to small electrical and hardware wholesalers in my country, on a monthly basis. Today they track stock on paper and lose a lot of time. With my service, everything is in one place and the weekly reorders are ready for them. A monthly fee is better than a one-time product because it is steady. The manager approves every order, so a person always stays in charge.
 
 ## Defence and demo videos
 
-- Defence video:
-- Demo video:
+- Defence video: https://youtu.be/neISypdx-U4
+- Demo video: https://youtu.be/kkdw7aXLNxM
 
 ## Reflection
 
 - What I learned: Stock should never be saved as a number. It is the sum of a ledger of movements (receipts, sales, adjustments), so every change is traceable and nothing is edited after the fact.
 - What was hard and how I got past it: My new products table clashed with the existing public.products from the sales steps. A separate schema solved it.
 - What I will learn next on my own: How to give staging its own database, so tests never touch real client data.
-
